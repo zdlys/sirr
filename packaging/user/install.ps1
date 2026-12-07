@@ -6,11 +6,16 @@ Kaitai Struct compiler and Java runtime.
     install.cmd                  install, or update an earlier installation
     install.cmd -Target DIR      install somewhere else
     install.cmd -Uninstall       remove the program (the data folder is kept)
+    install.cmd -NoVSCode        do not install (or remove) the VS Code extension
 
 The program goes to %LOCALAPPDATA%\Programs\SIRR, and its bin folder is
 added to the user's PATH, so that "sirr" works in every new terminal.
 Protocols, rules, saved runs and recordings are kept apart, in the data
 folder %USERPROFILE%\SIRR-Data; installing or updating never changes it.
+
+The package also holds the SIRR extension for VS Code (sirr-<version>.vsix). When
+VS Code is on this computer, the extension is installed too, or updated; without
+VS Code it is skipped, and its file is kept in the program folder for later.
 
 When SIRR still runs from the folder (a run, send or replay, also one that VS Code
 started: those keep running after VS Code closes), updating or removing lists them
@@ -18,11 +23,13 @@ and asks whether to stop them first (default: no, and nothing is changed).
 #>
 param(
     [string]$Target = (Join-Path $env:LOCALAPPDATA "Programs\SIRR"),
-    [switch]$Uninstall
+    [switch]$Uninstall,
+    [switch]$NoVSCode
 )
 $ErrorActionPreference = "Stop"
 $Package = $PSScriptRoot
 $Parts = @("python", "lib", "tools", "launcher", "bin")
+$ExtensionId = "sirr.sirr"
 
 function Fail([string]$Message) {
     Write-Host "install: $Message" -ForegroundColor Red
@@ -234,6 +241,73 @@ function Stop-RunningSirr([string]$Purpose, [string]$Again) {
     Write-Host ""
 }
 
+function Find-VSCode {
+    # code.cmd of VS Code: on the PATH, or where its user and system installers put it.
+    $command = Get-Command "code.cmd" -ErrorAction SilentlyContinue
+    if ($command) { return $command.Source }
+    $roots = @((Join-Path $env:LOCALAPPDATA "Programs"), $env:ProgramFiles, ${env:ProgramFiles(x86)})
+    foreach ($root in $roots) {
+        if (-not $root) { continue }
+        $path = Join-Path $root "Microsoft VS Code\bin\code.cmd"
+        if (Test-Path $path) { return $path }
+    }
+    return $null
+}
+
+function Invoke-VSCode([string]$Code, [string[]]$Arguments) {
+    # Runs code.cmd and returns its exit code; what it prints is shown indented. What a
+    # program writes to stderr must not end the installer, so errors only continue here.
+    $ErrorActionPreference = "Continue"
+    & $Code @Arguments 2>&1 | ForEach-Object { Write-Host "  $_" }
+    return $LASTEXITCODE
+}
+
+function Install-Extension {
+    # The VS Code extension of the package. It never fails the installation: SIRR works
+    # without it. Its file stays in the program folder, for a VS Code installed later.
+    Get-ChildItem -Path $Target -Filter "sirr-*.vsix" -ErrorAction SilentlyContinue | Remove-Item -Force
+    $source = @(Get-ChildItem -Path $Package -Filter "sirr-*.vsix" -ErrorAction SilentlyContinue) | Select-Object -First 1
+    if (-not $source) { return }
+    $vsix = Join-Path $Target $source.Name
+    Copy-Item -Path $source.FullName -Destination $vsix -Force
+    $later = "code --install-extension `"$vsix`" --force"
+    Write-Host ""
+    if ($NoVSCode) {
+        Write-Host "VS Code extension: not installed (-NoVSCode). To install it: $later"
+        return
+    }
+    $code = Find-VSCode
+    if (-not $code) {
+        Write-Host "VS Code extension: VS Code was not found, so the extension was not installed."
+        Write-Host "  After you install VS Code, run install.cmd again, or: $later"
+        return
+    }
+    Write-Host "VS Code extension: installing $($source.Name)..."
+    $result = Invoke-VSCode $code @("--install-extension", $vsix, "--force")
+    if ($result -eq 0) {
+        Write-Host "VS Code extension: installed. Start VS Code and click the SIRR icon in the activity bar."
+    } else {
+        Write-Host "VS Code extension: VS Code did not install it (see the lines above). SIRR itself is installed." -ForegroundColor Yellow
+        Write-Host "  The extension needs VS Code 1.106 or newer. To try again: $later"
+    }
+}
+
+function Remove-Extension {
+    Get-ChildItem -Path $Target -Filter "sirr-*.vsix" -ErrorAction SilentlyContinue | Remove-Item -Force
+    if ($NoVSCode) { return }
+    $code = Find-VSCode
+    if (-not $code) { return }
+    $ErrorActionPreference = "Continue"
+    $installed = @(& $code --list-extensions 2>$null) -contains $ExtensionId
+    if (-not $installed) { return }
+    $result = Invoke-VSCode $code @("--uninstall-extension", $ExtensionId)
+    if ($result -eq 0) {
+        Write-Host "The SIRR extension was removed from VS Code."
+    } else {
+        Write-Host "VS Code did not remove the SIRR extension; remove it in VS Code's Extensions view." -ForegroundColor Yellow
+    }
+}
+
 if ($Uninstall) {
     Stop-RunningSirr "removed" "install.cmd -Uninstall"
     Set-UserPath @(Get-UserPath | Where-Object { $_ -ne $Bin })
@@ -243,6 +317,11 @@ if ($Uninstall) {
             try { Remove-Item -Recurse -Force $path }
             catch { Fail "cannot remove $path ($_); something still uses it: run install.cmd -Uninstall again" }
         }
+    }
+    Remove-Extension
+    foreach ($document in @("VERSION", "USER-GUIDE.md", "CHANGELOG.md")) {
+        $path = Join-Path $Target $document
+        if (Test-Path $path) { Remove-Item -Force $path }
     }
     if ((Test-Path $Target) -and -not (Get-ChildItem $Target)) { Remove-Item $Target }
     Write-Host "SIRR was removed. The data folder was kept:"
@@ -307,6 +386,8 @@ Write-Host ""
 if ($TestResult -ne 0) {
     Fail "the self-test failed; see the lines marked FAIL above"
 }
+Install-Extension
+Write-Host ""
 Write-Host "Done. Open a NEW terminal (Windows Terminal, PowerShell or Command Prompt) and run:" -ForegroundColor Green
 Write-Host "  sirr run demo --port 5000   monitor the demo protocol"
 Write-Host "  sirr --help                 all commands"

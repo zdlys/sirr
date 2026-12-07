@@ -7,6 +7,7 @@ Needs network access on the build machine only. Creates
 ``<output>/sirr-<version>-windows-x64/`` and a .zip of it::
 
     install.cmd, install.ps1   install or update for the current user (no administrator rights)
+    sirr-<version>.vsix        the VS Code extension, which install.ps1 installs when VS Code is there
     USER-GUIDE.md, CHANGELOG.md, VERSION
     LICENSE, THIRD-PARTY-NOTICES.md, licenses/   SIRR's license and those of the parts below
     app/python/     the embeddable Python for Windows (x86-64), its search path
@@ -139,6 +140,15 @@ def add_documents(bundle: Path, project: Path) -> None:
         shutil.copyfile(bundle / "licenses" / "kaitai-struct-compiler-GPL-3.0.txt", compiler / "LICENSE")
 
 
+def add_extension(bundle: Path, project: Path) -> Path:
+    """The VS Code extension of this version, built from the packaged commit as tools/build_vsix.py
+    builds it. install.ps1 installs it when VS Code is on the computer."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    import build_vsix
+
+    return build_vsix.build_vsix(bundle, project / "vscode", _version())
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Build the Windows user package.")
     parser.add_argument("--output", type=Path, default=ROOT / "dist", help="output directory")
@@ -169,6 +179,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         install_tools(app, downloads)
         install_launcher(app)
         add_documents(bundle, project)
+        add_extension(bundle, project)
     archive = _zip(bundle)
     print(f"\nPackage: {bundle}")
     print(f"Archive: {archive} ({archive.stat().st_size / 1e6:.0f} MB)")

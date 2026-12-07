@@ -236,4 +236,5 @@ def test_the_powershell_script_does_not_wait_itself(script: str) -> None:
     # The pause is install.cmd's, after success and failure alike: never two.
     assert "pause" not in script.lower()
     assert script.count("Read-Host") == 1  # the stop question only
+    assert "Read-Host" not in script[script.index("function Find-VSCode"):]  # the extension asks nothing
     assert script.rstrip().endswith('Write-Host "The user guide is $Target\\USER-GUIDE.md."')

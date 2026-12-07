@@ -26,6 +26,11 @@ or the Kaitai compiler installed and, ideally, without network access.
    - The self-test prints seven `OK` lines and "Self-test passed."
    - The program is in `%LOCALAPPDATA%\Programs\SIRR`; its `bin` folder is
      in the user's PATH (System Properties → Environment Variables).
+   - With VS Code on the computer: "VS Code extension: installed." is shown, and VS Code
+     shows the SIRR icon in the activity bar with the version of the package
+     (Extensions view). Without VS Code: "VS Code was not found", and
+     `sirr-<version>.vsix` is in the program folder. With `install.cmd -NoVSCode`:
+     VS Code is not touched.
 2. In a **new** terminal (Windows Terminal, PowerShell and Command Prompt):
    - `sirr --version` prints the version.
    - `sirr` lists the commands.
@@ -69,5 +74,5 @@ or the Kaitai compiler installed and, ideally, without network access.
    installer lists what runs and asks "Stop them now? [y/N]". `y` stops them
    (each session is closed and kept) and installs; `N` changes nothing and says
    what to do.
-3. `install.cmd -Uninstall`: the program folder and the PATH entry are removed;
-   the data folder is kept.
+3. `install.cmd -Uninstall`: the program folder and the PATH entry are removed, and
+   the SIRR extension is gone from VS Code's Extensions view; the data folder is kept.

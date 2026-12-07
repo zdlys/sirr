@@ -1,5 +1,14 @@
 # Changelog
 
+## Not released yet
+
+- **Windows package:** the zip now holds the VS Code extension (`sirr-<version>.vsix`), and
+  `install.cmd` installs it when VS Code is on the computer, so that one download installs
+  both and their versions agree. Without VS Code the extension is skipped and its file is kept
+  in the program folder. `install.cmd -Uninstall` also removes the extension, and the files
+  `VERSION`, `USER-GUIDE.md` and `CHANGELOG.md`, so that the program folder goes away.
+  `install.cmd -NoVSCode` leaves VS Code alone.
+
 ## 1.0.7
 
 - **License:** SIRR is licensed under the GNU General Public License, version 3 or later

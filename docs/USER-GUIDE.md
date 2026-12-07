@@ -63,12 +63,19 @@ Self-test passed.
 Then **open a new terminal** (Windows Terminal, PowerShell or Command Prompt;
 an old one does not know the new PATH yet).
 
+The package also holds the SIRR extension for VS Code (`sirr-<version>.vsix`). When VS Code
+is on the computer, the installer installs the extension too, and says so:
+`VS Code extension: installed.` Without VS Code it skips the extension and keeps the file in
+the program folder; after you install VS Code, run `install.cmd` again. `install.cmd -NoVSCode`
+leaves VS Code alone.
+
 - **Updating:** run the new package's `install.cmd`. Your protocols, rules and
   recordings are not touched. If SIRR still runs (runs, sends and replays that VS Code
   started keep running after VS Code closes), the installer lists them and asks
   whether to stop them (`[y/N]`): `y` stops them (each session is closed and kept)
   and updates; Enter changes nothing. Close VS Code before updating.
-- **Removing:** `install.cmd -Uninstall`. The data folder stays.
+- **Removing:** `install.cmd -Uninstall`. It also removes the SIRR extension from VS Code
+  (not with `-NoVSCode`). The data folder stays.
 
 ### On a developer machine
 
