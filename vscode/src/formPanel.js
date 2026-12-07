@@ -40,6 +40,10 @@ class FormPanel {
   replace(parts) { if (!this.disposed) this.panel.webview.postMessage({ type: "replace", parts }); }
   error(text) { this.replace({ error: String(text || "").replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c])) }); }
   focus(id) { if (!this.disposed) this.panel.webview.postMessage({ type: "focus", id }); }
+  /** Any other message to the page ({type: "save"}: Ctrl+S / Cmd+S of the send form). */
+  post(message) { if (!this.disposed) this.panel.webview.postMessage(message); }
+  /** The tab is the active editor. */
+  get active() { return !this.disposed && this.panel.active; }
   set title(text) { if (!this.disposed) this.panel.title = text; }
   reveal() { if (!this.disposed) this.panel.reveal(); }
   dispose() { if (!this.disposed) this.panel.dispose(); }

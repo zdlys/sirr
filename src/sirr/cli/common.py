@@ -83,15 +83,77 @@ def data_folder() -> DataFolder:
     """The data folder, created with the demo protocols and the settings file on first use.
 
     A folder of a version before 0.19 (it has ``configs/``) stops every command
-    but ``sirr migrate`` (D-24): ``MigrationNeeded``, which ``main`` reports.
+    but ``sirr migrate`` (D-24): ``MigrationNeeded``, which ``main`` reports. In a
+    terminal the command first asks whether to migrate it now (#2); after a yes it goes on.
     """
     from sirr.protocols.migrate import MigrationNeeded, needs_migration
 
     data = DataFolder(data_directory())
-    if needs_migration(data):
+    if needs_migration(data) and not _migrated_after_question(data):
         raise MigrationNeeded(data)
     data.ensure()
     return data
+
+
+# The changes shown before "Migrate now?": at most this many lines; sirr migrate --dry-run lists all.
+MIGRATION_LINES = 6
+MIGRATION_NOTES = 3
+
+
+def _can_ask() -> bool:
+    """A person can answer: standard input and output are a terminal."""
+    try:
+        return bool(sys.stdin and sys.stdout and sys.stdin.isatty() and sys.stdout.isatty())
+    except (AttributeError, ValueError, OSError):
+        return False
+
+
+def migration_question_lines(data: DataFolder, lines: list[str], problems: list[str]) -> list[str]:
+    """What a command shows before "Migrate now? [Y/n]": the lines of ``sirr migrate --dry-run``,
+    kept short (the last two, the trash and the recordings, always), and its notes."""
+    changes, tail = lines[:-2], lines[-2:]
+    if len(changes) > MIGRATION_LINES:
+        more = len(changes) - (MIGRATION_LINES - 1)
+        changes = [*changes[:MIGRATION_LINES - 1],
+                   f"... and {more} more ({PROG_NAME} migrate --dry-run lists them all)"]
+    shown = [f"The data folder {data.root} is from a version before 0.19 (it has configs/).",
+             f"{PROG_NAME} migrate would do:", *(f"  {line}" for line in [*changes, *tail])]
+    shown += [f"Note: {problem}" for problem in problems[:MIGRATION_NOTES]]
+    if len(problems) > MIGRATION_NOTES:
+        shown.append(f"Note: ... and {len(problems) - MIGRATION_NOTES} more")
+    shown.append("Nothing is deleted: the old files go to the trash of the data folder.")
+    return shown
+
+
+def _migrated_after_question(data: DataFolder) -> bool:
+    """#2: in a terminal, show what ``sirr migrate`` would do and ask; Enter or y migrates.
+
+    Without a terminal (a script, a pipe, a scheduled task, the report server, VS Code)
+    nothing is asked and nothing changes: False, and the command stops as before. n also
+    changes nothing. True when the folder was migrated and the command can go on.
+    """
+    from sirr.protocols.migrate import migrate, plan
+
+    if not _can_ask():
+        return False
+    planned = plan(data)  # nothing is changed before the answer
+    for line in migration_question_lines(data, planned.lines, planned.problems):
+        print(line)
+    try:
+        answer = input("Migrate now? [Y/n] ").strip().lower()
+    except (EOFError, KeyboardInterrupt):
+        print()
+        answer = "n"
+    if answer not in ("", "y", "yes"):
+        return False
+    try:
+        data.ensure()  # as sirr migrate does
+        result = migrate(data)
+    except OSError as exc:
+        print(f"{PROG_NAME}: the migration stopped: {exc}", file=sys.stderr)
+        return False
+    print(f"Migrated. {result.lines[-1]}", flush=True)
+    return True
 
 
 def _recording_folders(data: DataFolder, name: str) -> list[Path]:

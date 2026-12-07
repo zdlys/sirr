@@ -304,7 +304,8 @@ table.wc tbody tr:hover td { background: var(--soft); }
 /* The page's only script: values up, parts down. Messages to the extension:
    {type: "change", values} after an edit (debounced while typing), {type: "act", act, arg, values}
    for a button ([data-act]); Enter is "ok" in a dialog, Escape is "cancel". From the extension:
-   {type: "replace", parts: {id: html}} and {type: "focus", id}. */
+   {type: "replace", parts: {id: html}}, {type: "focus", id} and {type: "save"} (Ctrl+S / Cmd+S of
+   the send form: the page answers as a click on its Save, with the values typed last). */
 const FORM_SCRIPT = `
 const vscode = acquireVsCodeApi();
 function values() {
@@ -340,6 +341,7 @@ window.addEventListener("message", e => {
   const m = e.data || {};
   if (m.type === "replace") for (const [id, html] of Object.entries(m.parts || {})) { const el = document.getElementById(id); if (el) el.innerHTML = html; }
   if (m.type === "focus") { const el = document.getElementById(m.id); if (el) { el.focus(); if (el.select) el.select(); } }
+  if (m.type === "save") { clearTimeout(timer); vscode.postMessage({ type: "act", act: "saveto", arg: "", values: values() }); }
 });
 const first = document.querySelector("[autofocus]");
 if (first) { first.focus(); if (first.select) first.select(); }
@@ -508,6 +510,27 @@ const grouped = text => /^\d+$/.test(text) ? text.replace(/^0+(?=\d)/, "").repla
     sendWords wrote it) whose settings are not the line's any more: Save writes them back. */
 const sendChanged = s => typeof s.savedLine === "string" && shellJoin(sendWords(s)) !== s.savedLine;
 
+/** Issue #4: the form has changes that are not saved: its command line is not the one it had
+    when it opened or was saved last (`cleanLine`). A field fixed without a value is no change
+    (the command line leaves it out). */
+const sendDirty = s => typeof s.cleanLine === "string" && shellJoin(sendWords(s)) !== s.cleanLine;
+
+/** Issue #4: closing the form asks about its changes: only a form of a saved line (opened from
+    one, or saved once in its tab) that has changes. A form that was never saved closes without
+    a question (its ● still shows its changes). */
+const asksOnClose = s => Boolean(s.origin && typeof s.origin === "object") && sendDirty(s);
+
+/** Issue #4: the question when a form of a saved line with changes was closed (VS Code closes
+    the tab first: Cancel opens it again). Save / Don't save are the buttons; VS Code adds
+    Cancel. */
+function closeQuestion(s) {
+  const target = `${String(s.host || "").trim() || "127.0.0.1"}:${String(s.port || "").trim() || "PORT"}`;
+  const origin = s.origin && typeof s.origin === "object" ? s.origin : { file: "", line: "" };
+  return { message: `Save the changes to the send form ${s.protocol} → ${target}?`,
+           detail: `Save puts them in place of its line (saved send ${origin.file}, line ${origin.line}). `
+                   + "Don't save drops them. Cancel opens the form again with them." };
+}
+
 /** The top line's right end: where the form comes from, Save, the state (a pill: green with
     SENDING and the numbers while a send of this form runs, grey "not sending" else) and the
     primary button (Start sending, or Stop sending while it sends). */
@@ -628,5 +651,5 @@ const FORMS = { esc, shellWord, shellJoin, chosenOf, listenRules, listenRulesCho
                 listenWords, listenCommand, listenBody, isPort, NAME, sendBody, sendWords, sendCommand, sendProblem,
                 sendStateOfArgs, previewColumns, page, listenForm, listenParts, sendToForm, sendToParts, nameForm,
                 nameCommand, nameNote, nameTitle, savePickItems, sendForm, sendParts, mergeSendValues, destNote, destHtml, setRows, previewTable, originText,
-                sendHead, lastSentLine, sendChanged };
+                sendHead, lastSentLine, sendChanged, sendDirty, asksOnClose, closeQuestion };
 if (typeof module !== "undefined") module.exports = FORMS;

@@ -58,6 +58,8 @@ class SirrServer {
     /** @type {import("child_process").ChildProcess | null} */
     this.child = null;
     this.info = null;
+    /** What it wrote to standard error before it listened (#2: a data folder to migrate). */
+    this.errors = "";
   }
 
   /** Start the server; resolves with { url, port, token } from its first line. */
@@ -79,11 +81,21 @@ class SirrServer {
           this.output.appendLine(line);
         }
       });
-      child.stderr.on("data", data => this.output.appendLine(String(data).trimEnd()));
+      this.errors = "";
+      child.stderr.on("data", data => {
+        if (!this.info) this.errors += String(data);
+        this.output.appendLine(String(data).trimEnd());
+      });
       child.on("error", error => { if (!settled) { settled = true; reject(new Error(`cannot start ${this.python}: ${error.message}`)); } });
       child.on("exit", code => {
         this.output.appendLine(`# sirr report --serve ended (code ${code})`);
-        if (!settled) { settled = true; reject(new Error(`sirr report --serve ended with code ${code} before it listened; see the SIRR output`)); }
+        if (!settled) {
+          settled = true;
+          // Its last words (this.errors) may come after "exit": wait for the end of standard error.
+          const fail = () => reject(new Error(`sirr report --serve ended with code ${code} before it listened; see the SIRR output`));
+          if (child.stderr.readableEnded) fail();
+          else { const timer = setTimeout(fail, 1000); child.stderr.once("end", () => { clearTimeout(timer); fail(); }); }
+        }
         this.child = null;
       });
     });

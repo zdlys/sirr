@@ -550,8 +550,10 @@ With the environment variable `VISUAL` or `EDITOR` set (for example
 closes, and if something is wrong you are offered to open it again.
 
 You can also edit the file with any editor and check it afterwards with
-`sirr rules check alpha`. Rules take effect the next time you start
-`sirr run`.
+`sirr rules check alpha`. The check lists every problem of the file at once,
+each on the line of the key it is about. Rules take effect the next time you
+start `sirr run`; a rules file with a problem stops `sirr run` and `sirr send`
+with its first problem, and `sirr rules check alpha` lists them all.
 
 ---
 
@@ -1006,14 +1008,19 @@ start, so a new version of the protocol never breaks anything), the rules are in
 the protocol's folder and the sessions go to `recordings\`. Unknown keys are
 refused, so a typo is reported instead of being ignored.
 
-Data folders made before 0.19 have `configs\` and `rules\`. Every command
-then stops and says so; run `sirr migrate --dry-run` to see the changes, then
+Data folders made before 0.19 have `configs\` and `rules\`. In a terminal,
+every command then shows what will change and asks `Migrate now? [Y/n]`: Enter
+(or y) migrates and the command goes on; n changes nothing and the command
+stops. Without a terminal (a script, a pipe, a scheduled task) nothing is asked
+and nothing changes: the command stops and names `sirr migrate`. The VS Code
+extension asks the same in a message with a Migrate button. You can also run
+`sirr migrate --dry-run` to see the changes, then
 `sirr migrate`: each configuration becomes a saved run (`saved\alpha.run`,
 one line such as `alpha --port 5005`, started with `sirr run --saved alpha`),
 its rules file moves next to
 its protocol, the settings it changed go to `protocols\alpha\alpha.ini`, and
-the old folders go to `SIRR-Data\.trash\`. Your recordings stay where they
-are and still open. `sirr config copy` or `edit` print the command to use
+the old folders go to `SIRR-Data\.trash\`: nothing is deleted. Your recordings
+stay where they are and still open. `sirr config copy` or `edit` print the command to use
 instead.
 
 ---

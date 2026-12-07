@@ -145,6 +145,15 @@ def test_send_errors(data: DataFolder, tmp_path: Path, capsys: pytest.CaptureFix
     assert "--invalid needs a protocol with rules" in capsys.readouterr().err
 
 
+def test_send_refuses_rules_with_problems(data: DataFolder, capsys: pytest.CaptureFixture[str]) -> None:
+    """#9: the check lists every problem; a send still stops at the first, and names the check."""
+    data.rules_path("demo").write_text("[num_tags]\nmax = ten\n\n[num_tags]\nmax = 1\n", encoding="utf-8")
+    assert main(["send", "demo", "--port", "5999", "--count", "1"]) == EXIT_CONFIG_ERROR
+    err = capsys.readouterr().err
+    assert "[num_tags] max: expected a number, got 'ten'; check it with: sirr rules check demo" in err
+    assert "already on line" not in err
+
+
 def test_send_refuses_a_message_larger_than_a_datagram_at_once(
         data: DataFolder, capsys: pytest.CaptureFixture[str]) -> None:
     """The message is refused as soon as it is larger (40 aisles of 40 shelves of 40 parcels would be

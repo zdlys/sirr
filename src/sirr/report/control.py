@@ -582,22 +582,62 @@ def sends_status(data: DataFolder | None = None) -> list[dict[str, Any]]:
     return answer
 
 
-def stop_send(body: dict[str, Any]) -> dict[str, Any]:
-    """``/api/send-stop``: end a send this computer's user started.
+def stop_send(body: dict[str, Any], data: DataFolder | None = None) -> dict[str, Any]:
+    """``/api/send-stop``: end a ``sirr send`` or ``sirr replay`` that SIRR knows, by its pid.
+
+    Known are the sends this server spawned (it holds their processes), and, with ``data``,
+    the sends with a status file in ``.sending/`` (a terminal's, one of an earlier server, a
+    saved send): the process that has the pid now must have started when the file says
+    (``pid_start``), so a pid that another program got after the send ended is never ended.
+    Any other pid is refused and nothing is signalled.
 
     A send has no session to close, so ending its process is enough: SIGTERM on
     POSIX (its child of this user), ``taskkill /PID`` on Windows. Runs are never
     ended this way; they get a stop request (D-22).
     """
+    from sirr.run.running import process_alive
+    from sirr.send.progress import read_status, same_process, status_path
+
     try:
         pid = int(body.get("pid", ""))
     except (TypeError, ValueError):
         raise ControlError("pid must be a number") from None
     if pid <= 1:
         raise ControlError("not a send of this computer")
+    ended = {"pid": pid, "message": "that send had ended already"}
+    with _SENDS_LOCK:
+        spawned = _SENDS.get(pid)
+    if spawned is not None:
+        # The server holds this process: its pid is not given to another one before it is reaped.
+        if spawned[0].poll() is not None:
+            return ended
+        return _end_send(pid, spawned[0])
+    state = read_status(status_path(data.root, pid)) if data is not None else None
+    if state is not None and state.get("pid") == pid:
+        same = same_process(state)
+        if same is True:
+            return _end_send(pid)
+        if same is False:
+            return ended  # its file is left over; the pid is another program's now, or nobody's
+        if process_alive(pid):
+            why = "its status file is of SIRR 1.0.7 or before" if "pid_start" not in state \
+                else "its start cannot be read"
+            raise ControlError(f"process {pid} cannot be checked as a send of SIRR ({why}): "
+                               "end it where it runs; nothing was ended")
+    if not process_alive(pid):
+        return ended
+    raise ControlError(f"process {pid} is not a send or replay of SIRR: nothing was ended")
+
+
+def _end_send(pid: int, process: subprocess.Popen[bytes] | None = None) -> dict[str, Any]:
+    """End the send ``pid``: ``process`` when this server spawned it (no signal reaches a pid
+    whose process was reaped already)."""
     try:
         if sys.platform == "win32":
+            # /T: the tree; a send spawned through a Windows virtual environment's launcher runs as its child.
             subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, check=False)
+        elif process is not None:
+            process.send_signal(signal.SIGTERM)
         else:
             os.kill(pid, signal.SIGTERM)
     except ProcessLookupError:
