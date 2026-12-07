@@ -179,8 +179,16 @@ function registerCommands(context, api, views, output, refresh, tools, rules, se
     }
   }
 
+  /** Issue #4: the modal question when a send form with changes that are not saved was closed:
+      "save", "discard" or "cancel" (VS Code's Cancel, or Esc). */
+  async function askSave(question) {
+    const save = { title: "Save" }, drop = { title: "Don't save" };
+    const choice = await vscode.window.showWarningMessage(question.message, { modal: true, detail: question.detail }, save, drop);
+    return choice === save ? "save" : choice === drop ? "discard" : "cancel";
+  }
+
   // listen: "Listen on udp/N" of a send form (the start of "+ listen on a port…": its live view opens)
-  const sendPanels = new SendPanels(api, { call, saveSend, listen: body => start(body), changed: () => views.send.refresh() });
+  const sendPanels = new SendPanels(api, { call, saveSend, listen: body => start(body), askSave, changed: () => views.send.refresh() });
 
   /** D-40: ▶ of a send form's row in the Send tree, the same as its Start sending. */
   async function startSendForm(key) {
@@ -871,17 +879,10 @@ function registerCommands(context, api, views, output, refresh, tools, rules, se
       for (const stop of data.stop || (data.pid ? [{ pid: data.pid }] : [])) await stopSendOf(stop);
       views.send.refresh();
     },
+    // Save of a form's row; without a row Ctrl+S / Cmd+S in a send form (issue #4: its keybinding)
     "sirr.saveSendForm": async item => {
-      const entry = item && item.data && sendPanels.forms.get(item.data.key);
-      if (!entry) return;
-      const problem = F.sendProblem(entry.state);
-      if (problem) { entry.form.reveal(); entry.form.error(problem); return; }
-      const saved = await saveSend(entry.state);
-      if (!saved) return;
-      entry.state.origin = { file: saved.name, line: saved.line };
-      entry.state.savedLine = F.shellJoin(F.sendWords(entry.state));
-      entry.form.replace({ head: F.sendParts(entry.state).head });
-      views.send.refresh();
+      if (!(item && item.data)) { sendPanels.saveActive(); return; }
+      await sendPanels.save(item.data.key);
     },
     "sirr.openRecording": async item => { if (item && item.data) await openInViewer(item.data, false); },
     // D-34: the context menu of a recording, and a run in a terminal.

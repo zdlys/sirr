@@ -1,5 +1,11 @@
 # Changelog
 
+## Not released yet
+
+- Send form: Ctrl+S (Cmd+S on macOS) saves it, as its Save does; when it cannot be saved yet, it
+  says what is missing. A form with changes that are not saved has ● before its title, and
+  closing it asks Save / Don't save / Cancel (Cancel opens it again with the changes). (#4)
+
 ## 1.0.7
 
 - No change in the extension; it is licensed under the GNU General Public License, version 3 or later.

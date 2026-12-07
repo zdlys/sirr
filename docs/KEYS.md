@@ -55,6 +55,8 @@ Not in the table:
   Go to box, find a field) are those of the box. VS Code's own keys (with Ctrl, Cmd or Alt)
   stay VS Code's; the session tab and Together use no key with Ctrl, Cmd or Alt, except `]`
   `[` typed with AltGr or Option on keyboard layouts that need it (many European layouts).
+- The send form of VS Code has one key: `Ctrl+S` (`Cmd+S` on macOS) saves it, as VS Code's
+  own save key saves an editor (a VS Code keybinding, only while a send form is the active tab).
 - In VS Code the actions of the session tab are also `SIRR:` commands in the Command Palette,
   where their keys can be changed (Keyboard Shortcuts).
 

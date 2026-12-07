@@ -8,10 +8,11 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 
 import pytest
 
-from test_vscode_extension import FORMS, JSC, VSCODE, _jsc
+from test_vscode_extension import FORMS, HELPERS_JS, JSC, VSCODE, _jsc
 
 pytestmark = pytest.mark.skipif(not JSC.exists(), reason="needs JavaScriptCore's jsc (macOS)")
 
@@ -255,3 +256,214 @@ def test_the_panel_follows_the_shared_look_at_the_sends() -> None:
     commands = (VSCODE / "src" / "commands.js").read_text(encoding="utf-8")
     assert "sendPanels.started(key, answer);" in commands and "if (answer) sendPanels.stopped(stop.pid);" in commands
     assert "entry.state.sending = " not in commands  # the panel alone keeps a form's send
+
+
+# Issue #4: Ctrl+S / Cmd+S saves the form; closing a form with changes asks ----------------
+
+def test_a_change_is_a_change_of_the_command_line() -> None:
+    clean = {**DEFAULTS, "cleanLine": run(f"F.shellJoin(F.sendWords({json.dumps(DEFAULTS)}))")}
+    assert run(f"F.sendDirty({json.dumps(clean)})") is False
+    for change in ({"rate": "20"}, {"port": "5002"}, {"host": "203.0.113.7"}, {"rules": "demo_with_rule"}, {"wild": True},
+                   {"keep": True}, {"seed": "42"}, {"sets": [{"f": "counter", "v": "1"}]}, {"protocol": "meter"}):
+        assert run(f"F.sendDirty({json.dumps({**clean, **change})})") is True, change
+    # a field fixed without a value is not in the command line: no change; nor is a form without a clean line
+    assert run(f"F.sendDirty({json.dumps({**clean, 'sets': [{'f': 'counter', 'v': ' '}]})})") is False
+    assert run(f"F.sendDirty({json.dumps(DEFAULTS)})") is False
+
+
+def test_the_question_when_a_form_with_changes_is_closed() -> None:
+    ad_hoc = run(f"F.closeQuestion({json.dumps({**DEFAULTS, 'port': '5005'})})")
+    assert ad_hoc == {"message": "Save the changes to the send form demo → 127.0.0.1:5005?",
+                      "detail": "Save keeps the send in the Send tree, under → 127.0.0.1:5005. Don't save drops them. "
+                                "Cancel opens the form again with them."}
+    line = run(f"F.closeQuestion({json.dumps({**DEFAULTS, 'port': '', 'origin': {'file': 'bench', 'line': 2}})})")
+    assert line["message"] == "Save the changes to the send form demo → 127.0.0.1:PORT?"
+    assert line["detail"].startswith("Save puts them in place of its line (saved send bench, line 2).")
+
+
+def test_the_page_answers_save_as_a_click_on_save_with_the_values_typed_last() -> None:
+    """{type: "save"} (Ctrl+S / Cmd+S): the page sends act "saveto" with what is in the inputs now,
+    also when an edit is still waiting its 250 ms (it is not sent a second time after)."""
+    script = (FORMS.read_text(encoding="utf-8") + """
+const posted = [], timers = new Map(), on = {};
+let next = 0;
+globalThis.setTimeout = (f, ms) => { timers.set(++next, f); return next; };
+globalThis.clearTimeout = id => timers.delete(id);
+const port = { dataset: { k: "port" }, type: "text", value: "5001", hasAttribute: () => false };
+globalThis.document = { body: { classList: { contains: () => false } }, querySelector: () => null,
+  querySelectorAll: s => s === "[data-k]" ? [port] : [], addEventListener: (type, f) => { (on[type] = on[type] || []).push(f); },
+  getElementById: () => null };
+globalThis.window = { addEventListener: (type, f) => { on["window-" + type] = [f]; } };
+globalThis.acquireVsCodeApi = () => ({ postMessage: m => posted.push(m) });
+new Function(module.exports.page("t", "", "n", false).split('<script nonce="n">')[1].split("</script>")[0])();
+port.value = "5005";
+for (const f of on.input) f({ target: { tagName: "INPUT", type: "text", hasAttribute: () => false, setAttribute() {} } });
+const waiting = timers.size;
+on["window-message"][0]({ data: { type: "save" } });
+for (const f of [...timers.values()]) f();
+print(JSON.stringify([waiting, posted]));
+""")
+    result = subprocess.run([str(JSC), "-e", "const module = { exports: {} };\n" + script], capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stderr or result.stdout
+    waiting, posted = json.loads(result.stdout.strip().splitlines()[-1])
+    assert waiting == 1  # the edit waited
+    assert posted == [{"type": "act", "act": "saveto", "arg": "", "values": {"port": "5005", "sets": []}}]
+
+
+_PANELS = """
+const FORMS = (() => { const module = { exports: {} };
+""" + FORMS.read_text(encoding="utf-8") + """
+return module.exports; })();
+const panels = [];
+class StubPanel {
+  constructor(id, title, page, handlers) { this.handlers = handlers; this.disposed = false; this.active = true; this.title = title;
+    this.page = page("n"); this.posted = []; this.errors = []; this.revealed = 0; panels.push(this); }
+  replace(parts) { if ("error" in parts) this.errors.push(parts.error); } error(text) { this.errors.push(text); }
+  post(m) { this.posted.push(m); } reveal() { this.revealed++; }
+  dispose() { this.disposed = true; this.handlers.onDispose(); } }
+globalThis.setTimeout = () => 0; globalThis.clearTimeout = () => {};
+const require = name => name === './forms' ? FORMS : name === './helpers' ? HELPERS
+  : name === './formPanel' ? { FormPanel: StubPanel, nonce: () => 'n' } : name === 'path' ? { basename: p => p } : {};
+""" + (VSCODE / "src" / "sendPanel.js").read_text(encoding="utf-8") + """
+const log = [];
+let answers = [], saveAnswer = { name: "127-0-0-1-5005", line: 1 }, open = 0, most = 0;
+const ui = { call: async () => ({}), changed: () => {},
+  saveSend: async state => { log.push(["saved", FORMS.sendCommand(state)]); return saveAnswer; },
+  askSave: async question => { open++; most = Math.max(most, open); log.push(["asked", question.message]);
+                               await null; await null; open--; return answers.shift(); } };
+const sends = new module.exports.SendPanels({ get: async () => ({}), post: async () => ({}) }, ui);
+"""
+
+
+def _panels(script: str) -> object:
+    code = (HELPERS_JS + "const module = { exports: {} };\n" + _PANELS
+            + "(async () => {\n" + script + "\n})().then(out => print(JSON.stringify(out)), e => print(JSON.stringify(String(e && e.stack || e))));")
+    result = subprocess.run([str(JSC), "-e", code], capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0, result.stderr or result.stdout
+    return json.loads(result.stdout.strip().splitlines()[-1])
+
+
+def test_the_title_has_a_dot_while_the_form_has_changes() -> None:
+    got = _panels("""
+      const key = await sends.open({ protocol: "demo", port: "5005" });
+      const form = panels[0], titles = [form.title];
+      await form.handlers.onChange({ rate: "20" }); titles.push(form.title);
+      await form.handlers.onChange({ rate: "10" }); titles.push(form.title);
+      await form.handlers.onChange({ rate: "20" });
+      await form.handlers.onAct("saveto", "", {}); titles.push(form.title);
+      return [titles, log, sends.forms.get(key).state.origin];""")
+    assert got == [["send · demo → 5005", "● send · demo → 5005", "send · demo → 5005", "send · demo → 5005"],
+                   [["saved", "sirr send demo --port 5005 --rate 20"]], {"file": "127-0-0-1-5005", "line": 1}]
+
+
+def test_ctrl_s_on_a_form_of_a_saved_line_without_changes_does_nothing() -> None:
+    got = _panels("""
+      const key = await sends.open({ protocol: "demo", port: "5005", origin: { file: "127-0-0-1-5005", line: 1 } });
+      await panels[0].handlers.onAct("saveto", "", {});
+      const before = log.length;
+      await panels[0].handlers.onChange({ rate: "20" });
+      await panels[0].handlers.onAct("saveto", "", {});
+      return [before, log, panels[0].title];""")
+    assert got == [0, [["saved", "sirr send demo --port 5005 --rate 20"]], "send · demo → 5005"]
+
+
+def test_ctrl_s_asks_the_active_form_for_its_values() -> None:
+    got = _panels("""
+      await sends.open({ protocol: "demo", port: "5005" });
+      await sends.open({ protocol: "demo", port: "5006" });
+      panels[0].active = false;
+      const first = sends.saveActive();
+      panels[1].active = false;
+      return [first, panels[0].posted, panels[1].posted, sends.saveActive()];""")
+    assert got == [True, [], [{"type": "save"}], False]
+
+
+def test_a_form_that_cannot_be_saved_says_why() -> None:
+    got = _panels("""
+      const key = await sends.open({ protocol: "demo", port: "" });
+      const form = panels[0];
+      form.active = false;   // Save of its row in the Send tree: the form comes to the front
+      const saved = await sends.save(key);
+      form.active = true;    // Ctrl+S in the form
+      await form.handlers.onAct("saveto", "", { port: "70000" });
+      return [saved, form.errors, form.revealed, log];""")
+    assert got == [False, ["Port: give a number between 1 and 65535."] * 2, 1, []]
+
+
+def test_a_form_without_changes_closes_without_a_question() -> None:
+    got = _panels("""
+      await sends.open({ protocol: "demo", port: "5005", origin: { file: "127-0-0-1-5005", line: 1 } });
+      panels[0].dispose();
+      await sends.asking;
+      return [log, panels.length, sends.forms.size];""")
+    assert got == [[], 1, 0]
+
+
+@pytest.mark.parametrize(("answer", "port", "save_answer", "expected"), [
+    # Don't save: the changes are dropped, nothing opens
+    ("discard", "5005", "ok", {"saved": False, "forms": 0}),
+    # Save: saved as its Save does, nothing opens
+    ("save", "5005", "ok", {"saved": True, "forms": 0}),
+    # Cancel (or Esc): the form opens again with the changes, still with its dot
+    ("cancel", "5005", "ok", {"saved": False, "forms": 1, "title": "● send · demo → 5005", "rate": "20", "error": ""}),
+    (None, "5005", "ok", {"saved": False, "forms": 1, "title": "● send · demo → 5005", "rate": "20", "error": ""}),
+    # Save of a form that cannot be saved: it opens again and says why
+    ("save", "", "ok", {"saved": False, "forms": 1, "title": "● send · demo → PORT", "rate": "20",
+                        "error": "Port: give a number between 1 and 65535."}),
+    # Save that the server refused (VS Code showed its error): it opens again with the changes
+    ("save", "5005", None, {"saved": False, "forms": 1, "title": "● send · demo → 5005", "rate": "20",
+                            "error": "Not saved (the message of VS Code says why); your values are still here."}),
+])
+def test_closing_a_form_with_changes_asks(answer: str | None, port: str, save_answer: str | None, expected: dict) -> None:
+    got = _panels(f"""
+      answers = [{json.dumps(answer)}];
+      if ({json.dumps(save_answer)} === null) saveAnswer = null;
+      await sends.open({{ protocol: "demo", port: {json.dumps(port)} }});
+      await panels[0].handlers.onChange({{ rate: "20" }});
+      panels[0].dispose();
+      await sends.asking;
+      const again = panels[1];
+      return {{ log, forms: sends.forms.size, again: again ? {{ title: again.title, page: again.page,
+               rate: [...sends.forms.values()][0].state.rate }} : null }};""")
+    assert isinstance(got, dict), got
+    assert got["log"][0] == ["asked", f"Save the changes to the send form demo → 127.0.0.1:{port or 'PORT'}?"]
+    assert any(entry[0] == "saved" for entry in got["log"]) is (expected["saved"] or (answer == "save" and port != ""))
+    assert got["forms"] == expected["forms"]
+    if expected["forms"]:
+        again = got["again"]
+        assert again["title"] == expected["title"] and again["rate"] == expected["rate"]
+        assert 'data-k="rate" value="20"' in again["page"]
+        assert f'<div class="error" id="error">{expected["error"]}</div>' in again["page"]
+    else:
+        assert got["again"] is None
+
+
+def test_several_closed_forms_ask_one_after_the_other_and_not_while_the_window_closes() -> None:
+    got = _panels("""
+      answers = ["discard", "discard"];
+      await sends.open({ protocol: "demo", port: "5005" });
+      await sends.open({ protocol: "demo", port: "5006" });
+      for (const form of panels) await form.handlers.onChange({ rate: "20" });
+      panels[0].dispose(); panels[1].dispose();
+      await sends.asking;
+      const asked = log.length;
+      sends.closing = true;
+      await sends.open({ protocol: "demo", port: "5007" });
+      await panels[2].handlers.onChange({ rate: "20" });
+      panels[2].dispose();
+      await sends.asking;
+      return [asked, most, log.length];""")
+    assert got == [2, 1, 2]
+
+
+def test_ctrl_s_is_a_keybinding_of_the_send_form_only() -> None:
+    manifest = json.loads((VSCODE / "package.json").read_text(encoding="utf-8"))
+    saves = [k for k in manifest["contributes"]["keybindings"] if k["key"] == "ctrl+s" or k.get("mac") == "cmd+s"]
+    assert saves == [{"command": "sirr.saveSendForm", "key": "ctrl+s", "mac": "cmd+s", "when": "activeWebviewPanelId == 'sirr.send'"}]
+    commands = (VSCODE / "src" / "commands.js").read_text(encoding="utf-8")
+    handler = commands[commands.index('"sirr.saveSendForm": async item => {'):]
+    handler = handler[:handler.index("\n    },")]
+    assert "sendPanels.saveActive()" in handler and "await sendPanels.save(item.data.key);" in handler
+    assert "{ modal: true, detail: question.detail }, save, drop);" in commands
+    extension = (VSCODE / "extension.js").read_text(encoding="utf-8")
+    assert "context.subscriptions.push({ dispose: () => { drops.sendPanels.closing = true; } });" in extension

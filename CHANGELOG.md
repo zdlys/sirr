@@ -1,5 +1,13 @@
 # Changelog
 
+## Not released yet
+
+- **VS Code, send form:** the only way to save a form was its Save button, and closing a form
+  dropped its changes without a word. Now Ctrl+S (Cmd+S on macOS) saves the form while it is the
+  active tab, and says what is missing when it cannot be saved yet. A form with changes that
+  are not saved has ● before its tab title; closing it asks Save / Don't save / Cancel (VS Code
+  closes the tab first, so Cancel opens the form again with the changes). (#4)
+
 ## 1.0.7
 
 - **License:** SIRR is licensed under the GNU General Public License, version 3 or later
