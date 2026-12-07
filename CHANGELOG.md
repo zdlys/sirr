@@ -2,6 +2,16 @@
 
 ## Not released yet
 
+- **Saved runs:** `--save` and `sirr saved add` could make a saved run that does not start.
+  The same command with `--save lab` two times added its line two times, and a line was added
+  although the saved run then could not start with it (two protocols on one port that SIRR
+  cannot tell apart); `sirr run --saved lab` then refused to start, and the lines had to be
+  removed by hand. Saving now checks as starting does: a line that is in the saved run already
+  is not added again (`sirr run --save` says so in one line and starts; `sirr saved add` and
+  the control API say so as an error), and a line with which the saved run would not start is
+  refused when it is added, with the reason the start would give. This holds for VS Code and
+  the browser viewer too (Add a line…, Save… of a run, the listen form with a saved run).
+
 - **A data folder of 0.18 or before (#2, D-56):** every command stopped and said to run
   `sirr migrate`. In a terminal the command now shows what will change (the lines of
   `sirr migrate --dry-run`, kept short) and asks `Migrate now? [Y/n]`: Enter or y migrates and
