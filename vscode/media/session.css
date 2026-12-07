@@ -48,6 +48,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .seg button + button { border-left: 1px solid var(--quiet); }
 .seg button[aria-pressed="true"] { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
 .chip { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--vscode-contrastBorder, var(--quiet)); border-radius: 4px; background: transparent; padding: 0 10px; height: 20px; font-size: 12px; }
+/* The bar's actions (Chart a field, What changes): a filled surface, so that they stand apart
+   from the bar and from the filter chips beside them, which are outlines. No hue of their own. */
+.chip.act { border-color: var(--vscode-contrastBorder, transparent); background: color-mix(in srgb, var(--fg) 20%, var(--bg)); color: var(--strong); font-weight: 600; }
+.chip.act:hover { background: color-mix(in srgb, var(--fg) 30%, var(--bg)); }
 .chip i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
 .chip[aria-pressed="false"] { opacity: .5; text-decoration: line-through; }
 .chip.rule { border-color: var(--warn); color: var(--warn); }

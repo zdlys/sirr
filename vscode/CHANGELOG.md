@@ -1,5 +1,10 @@
 # Changelog
 
+## Not released yet
+
+- **Session tab:** Chart a field and What changes are filled buttons, so that they stand apart
+  from the bar and from the filter chips beside them (they were outlines of the same look).
+
 ## 1.0.7
 
 - No change in the extension; it is licensed under the GNU General Public License, version 3 or later.
