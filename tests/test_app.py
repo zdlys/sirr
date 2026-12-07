@@ -377,9 +377,13 @@ def test_unwritable_recording_directory_is_a_startup_error(prepared: DataFolder)
 
 
 def test_invalid_rules_are_a_startup_error(prepared: DataFolder, write_rules: WriteRules) -> None:
-    write_rules("[a]\nbad = 1\n")
-    with pytest.raises(StartupError, match="unknown key 'bad'"):
+    write_rules("[a]\nbad = 1\n\n[a]\nmax = ten\n")
+    # the first problem, and the command that lists them all (#9)
+    with pytest.raises(StartupError, match=r"^\[a\] unknown key 'bad'; check it with: sirr rules check demo_parser$"):
         MonitorApp.create(make_run(prepared))
+    write_rules("[a]\nmax = 1\nmax = 2\n", name="bench")
+    with pytest.raises(StartupError, match=r"max is given twice .* sirr rules check demo_parser --rules bench$"):
+        MonitorApp.create(make_run(prepared, rules="bench"))
 
 
 def test_every_run_is_a_recorded_session(recording_app: MonitorApp) -> None:

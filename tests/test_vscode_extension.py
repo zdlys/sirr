@@ -688,6 +688,9 @@ print(JSON.stringify({
   versio: L.locateProblem(lines, 3, "when: header.versio: no such field in the schema (did you mean header.version?)"),
   runing: L.locateProblem(lines, 3, "when: status.mode: 'runing' is not a value of enum operating_mode (idle, standby, running, fault)"),
   other: L.locateProblem(lines, 3, "min/max need a number"),
+  // #9: a problem of one key is on that key's line; a when problem on the when line still finds its word
+  key: L.locateProblem(lines, 1, "'idle' is not true or false"),
+  versioAtWhen: L.locateProblem(lines, 4, "when: header.versio: no such field in the schema (did you mean header.version?)"),
   ctx: [L.completionContext(lines, 0, 5), L.completionContext(["[a]", "when = status.mode == ru"], 1, 24),
         L.completionContext(["[a]", "when = status.mode in (idle, st"], 1, 31), L.completionContext(["[a]", "when = status.mode == idle and hea"], 1, 34),
         L.completionContext(["[a]", "ma"], 1, 2), L.completionContext(["; x"], 0, 3)],
@@ -705,6 +708,8 @@ print(JSON.stringify({
     assert got["versio"] == {"line": 4, "start": 33, "end": 46, "replacement": "header.version"}
     assert got["runing"] == {"line": 4, "start": 22, "end": 28, "replacement": None}
     assert got["other"]["line"] == 3 and got["other"]["replacement"] is None
+    assert got["key"] == {"line": 1, "start": 0, "end": 15, "replacement": None}
+    assert got["versioAtWhen"] == got["versio"]
     assert got["ctx"] == [{"kind": "path"}, {"kind": "value", "path": "status.mode"}, {"kind": "value", "path": "status.mode"},
                           {"kind": "path"}, {"kind": "key"}, {"kind": None}]
     assert got["hits"] == [2, 1, 0]

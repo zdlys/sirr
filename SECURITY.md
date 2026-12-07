@@ -22,7 +22,9 @@ release notes credit the reporter unless you ask not to be named.
   stop the program.
 - `sirr report` serves the recording viewer and the control API on
   `127.0.0.1` only, with a random token for each run. It is not reachable from
-  other computers.
+  other computers. It answers only requests to `127.0.0.1` or `localhost`,
+  takes a change only from its own page, and ends no process other than a
+  `sirr send` or `sirr replay` that SIRR knows.
 - Everything SIRR writes stays in its data folder: protocols, rules, saved runs
   and recordings. Apart from the datagrams you send with `sirr send` and
   `sirr replay`, SIRR sends nothing over the network.

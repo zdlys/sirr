@@ -4,11 +4,17 @@ The server serves one recording directory (or one folder in it). Every request
 must carry the run's random token; without it the answer is 403, so other users
 of the same computer cannot read the recordings. Nothing listens on another
 address than 127.0.0.1.
+
+A request must also name this computer as its address (Host 127.0.0.1 or localhost), so
+that a web page of another name that leads to 127.0.0.1 is refused; a change (POST) that
+comes from a page (Origin) must come from the viewer this server serves. The viewer's page
+may not be shown inside another page (``X-Frame-Options``, ``Content-Security-Policy``).
 """
 
 from __future__ import annotations
 
 import json
+import re
 import secrets
 import select
 import socket
@@ -29,6 +35,17 @@ from sirr.report.live import CannotCount, LiveSession, LiveSessionGone
 from sirr.viewer import packaged_viewer
 
 HOST = "127.0.0.1"
+# The addresses a request may name (its Host header): this computer, with any port (a port
+# forwarded to another number, as VS Code does for a remote window, still names it).
+LOCAL_HOST = re.compile(r"(?:127\.0\.0\.1|localhost)(?::[0-9]{1,5})?", re.IGNORECASE)
+# The viewer's page: its scripts and styles are in the page; it asks this server only; no
+# other page may show it inside itself.
+VIEWER_HEADERS = {
+    "X-Frame-Options": "DENY",
+    "Content-Security-Policy": "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+                               "img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; "
+                               "base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+}
 # Charts of ended sessions kept in memory; one chart of a large structure is a few hundred KB.
 CHART_CACHE = 16
 # Sessions recorded now that are followed (sirr.report.live, D-37): the latest used are
@@ -456,11 +473,11 @@ class _Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802
         url = urlparse(self.path)
         query = {key: values[-1] for key, values in parse_qs(url.query).items()}
-        if not self._allowed(query.get("token", "")):
+        if not self._from_here(change=False) or not self._allowed(query.get("token", "")):
             return
         try:
             if url.path == "/":
-                self._send(HTTPStatus.OK, packaged_viewer(), "text/html; charset=utf-8")
+                self._send(HTTPStatus.OK, packaged_viewer(), "text/html; charset=utf-8", VIEWER_HEADERS)
                 return
             if not url.path.startswith("/api/"):
                 raise queries.QueryError(f"unknown address {url.path}")
@@ -496,6 +513,8 @@ class _Handler(BaseHTTPRequestHandler):
         """The control API (D-30): a JSON body, the token in the query or in the body."""
         url = urlparse(self.path)
         query = {key: values[-1] for key, values in parse_qs(url.query).items()}
+        if not self._from_here(change=True):
+            return
         try:
             length = int(self.headers.get("Content-Length") or 0)
             body = json.loads(self.rfile.read(length) or b"{}") if length else {}
@@ -522,6 +541,24 @@ class _Handler(BaseHTTPRequestHandler):
             self._send(HTTPStatus.INTERNAL_SERVER_ERROR, f"{type(exc).__name__}: {exc}".encode(),
                        "text/plain; charset=utf-8")
 
+    def _from_here(self, change: bool) -> bool:
+        """Whether the request names this computer as its address (Host 127.0.0.1 or
+        localhost: a page whose address is another name that leads to 127.0.0.1 is refused)
+        and, for a ``change`` (POST), comes from no page (Origin) or from this server's own
+        page. A refusal is 403 and closes the connection (a POST's body is not read)."""
+        hosts = self.headers.get_all("Host") or []
+        if len(hosts) != 1 or not LOCAL_HOST.fullmatch(hosts[0].strip()):
+            message = b"forbidden: open the address sirr report printed"
+        else:
+            origins = self.headers.get_all("Origin") or []
+            own = f"http://{hosts[0].strip()}".lower()
+            if not change or not origins or (len(origins) == 1 and origins[0].strip().lower() == own):
+                return True
+            message = b"forbidden: only the page of this server may change anything here"
+        self.close_connection = True
+        self._send(HTTPStatus.FORBIDDEN, message, "text/plain; charset=utf-8")
+        return False
+
     def _allowed(self, token: str) -> bool:
         if secrets.compare_digest(token, self.report.token):
             return True
@@ -532,7 +569,11 @@ class _Handler(BaseHTTPRequestHandler):
     def _act(self, name: str, body: dict[str, Any]) -> Any:
         """One action of the control API: the same function as the command of the same name."""
         if name == "send-stop":
-            return control.stop_send(body)
+            try:
+                known = control.data_folder_of(self.report.root)
+            except control.ControlError:
+                known = None  # not a data folder's recordings: only the sends started here
+            return control.stop_send(body, known)
         data = control.data_folder_of(self.report.root)
         if name == "outline":  # an editor's unsaved text: nothing is written or changed
             text = body.get("text")
@@ -648,9 +689,12 @@ class _Handler(BaseHTTPRequestHandler):
         data = json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
         self._send(HTTPStatus.OK, data.encode("utf-8"), "application/json")
 
-    def _send(self, status: HTTPStatus, body: bytes, content_type: str) -> None:
+    def _send(self, status: HTTPStatus, body: bytes, content_type: str,
+              headers: dict[str, str] | None = None) -> None:
         self.send_response(status)
         self.send_header("Content-Type", content_type)
+        for name, value in (headers or {}).items():
+            self.send_header(name, value)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
