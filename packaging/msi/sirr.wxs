@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The MSI installer of SIRR for Windows: per user, no administrator rights, no network.
+  scripts/build_msi.py builds it with the WiX Toolset v5 from the folder of the Windows user
+  package (the folder that is zipped), with -d Version=<version> -d Package=<that folder>
+  -d LicenseRtf=<the package's LICENSE as RTF>.
+
+  A double-click shows the usual small wizard (WixUI_Minimal): welcome with SIRR's licence,
+  progress, finish; and, when SIRR is installed, Repair or Remove. Before anything changes,
+  SirrCheck runs install.ps1 -Check of the installed SIRR: when SIRR still runs, a message names
+  what runs and offers Retry; Cancel ends the setup with nothing changed. Silent (msiexec /qn)
+  there is no window and no SirrCheck: when SIRR still runs, SirrInstall fails, and the log
+  (/l*v) has install.ps1's lines.
+
+  It does what install.cmd does by running the same install.ps1, so that both installers make
+  the same installation in %LOCALAPPDATA%\Programs\SIRR and each one replaces the other's:
+  1. The package's files go to a staging folder, SIRR-setup-<version> in %LOCALAPPDATA%.
+  2. SirrInstall runs install.ps1 -Msi from there: it asks nothing (SIRR that still runs is not
+     stopped, and the MSI fails with nothing changed), copies the program, makes sirr.exe, adds
+     the PATH entry, writes the entry in "Installed apps" and the Start menu folder, runs the
+     self-test (a failure fails the MSI) and installs the VS Code extension when VS Code is there.
+  3. SirrCleanStage removes the staging folder: the program is in the program folder only.
+  Uninstalling the MSI (msiexec /x) runs install.ps1 -Uninstall -Msi of the program folder.
+
+  The MSI's own entry in "Installed apps" is hidden (ARPSYSTEMCOMPONENT): the entry is
+  install.ps1's, whichever installer was used last, and its Uninstall runs install.ps1
+  -Uninstall, which also removes the MSI's registration (msiexec /x with SIRRSCRIPT=1, so that
+  the MSI does not run install.ps1 again). install.cmd removes it too when it replaces an
+  MSI installation. A newer or older MSI replaces an installed one (MajorUpgrade): the old
+  registration goes without running install.ps1 -Uninstall (UPGRADINGPRODUCTCODE).
+
+  The UpgradeCode never changes; install.ps1 has it too ($MsiUpgradeCode).
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <Package Name="SIRR" Manufacturer="SIRR" Version="$(var.Version)" Language="1033"
+           UpgradeCode="723BD4DE-4DD9-4E3F-BEF9-6DE9E46E6362" Scope="perUser">
+    <MajorUpgrade AllowDowngrades="yes" />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+    <ui:WixUI Id="WixUI_Minimal" />
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.LicenseRtf)" />
+
+    <Property Id="ARPSYSTEMCOMPONENT" Value="1" />
+    <!-- Set by install.ps1 when it removes the MSI's registration itself. -->
+    <Property Id="SIRRSCRIPT" Secure="yes" />
+    <!-- The same MSI again (Installed): install again, as install.cmd does when it runs again. -->
+    <SetProperty Id="REINSTALL" Value="ALL" Before="CostInitialize" Sequence="execute"
+                 Condition="Installed AND NOT REMOVE" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="SirrStage" Name="SIRR-setup-$(var.Version)" />
+    </StandardDirectory>
+
+    <Feature Id="Package" Title="SIRR">
+      <Files Directory="SirrStage" Include="$(var.Package)\**" />
+    </Feature>
+
+    <SetProperty Id="SirrInstall" Before="SirrInstall" Sequence="execute"
+                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[SirrStage]install.ps1&quot; -Msi -Target &quot;[LocalAppDataFolder]Programs\SIRR&quot;" />
+    <CustomAction Id="SirrInstall" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
+                  Execute="deferred" Impersonate="yes" Return="check" />
+
+    <SetProperty Id="SirrCleanStage" Before="SirrCleanStage" Sequence="execute"
+                 Value="&quot;[System64Folder]cmd.exe&quot; /d /c rd /s /q &quot;[SirrStage]&quot;" />
+    <CustomAction Id="SirrCleanStage" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
+                  Execute="deferred" Impersonate="yes" Return="ignore" />
+
+    <SetProperty Id="SirrUninstall" Before="SirrUninstall" Sequence="execute"
+                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -ExecutionPolicy Bypass -File &quot;[LocalAppDataFolder]Programs\SIRR\setup\install.ps1&quot; -Uninstall -Msi -Target &quot;[LocalAppDataFolder]Programs\SIRR&quot;" />
+    <CustomAction Id="SirrUninstall" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
+                  Execute="deferred" Impersonate="yes" Return="check" />
+
+    <!-- Only with the wizard (the UI sequence does not run with /qn), after its first page,
+         before anything changes. cmd: an installation older than the setup folder has no
+         install.ps1 there; then SirrInstall finds what runs. -->
+    <SetProperty Id="WixQuietExecCmdLine" Before="SirrCheck" Sequence="ui"
+                 Value="&quot;[System64Folder]cmd.exe&quot; /d /c if exist &quot;[LocalAppDataFolder]Programs\SIRR\setup\install.ps1&quot; &quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -ExecutionPolicy Bypass -File &quot;[LocalAppDataFolder]Programs\SIRR\setup\install.ps1&quot; -Check -Target &quot;[LocalAppDataFolder]Programs\SIRR&quot;" />
+    <CustomAction Id="SirrCheck" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec"
+                  Execute="immediate" Return="check" />
+    <InstallUISequence>
+      <Custom Action="SirrCheck" Before="ExecuteAction" />
+    </InstallUISequence>
+
+    <InstallExecuteSequence>
+      <Custom Action="SirrUninstall" Before="RemoveFiles"
+              Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE AND NOT SIRRSCRIPT" />
+      <Custom Action="SirrInstall" After="InstallFiles" Condition="NOT (REMOVE~=&quot;ALL&quot;)" />
+      <Custom Action="SirrCleanStage" After="SirrInstall" Condition="NOT (REMOVE~=&quot;ALL&quot;)" />
+    </InstallExecuteSequence>
+  </Package>
+</Wix>

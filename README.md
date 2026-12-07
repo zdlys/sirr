@@ -86,10 +86,12 @@ Requirements:
 2. Run `install.cmd`.
 3. Open a new terminal: `sirr` works there.
 
-It needs no administrator rights and no network. The program goes to `%LOCALAPPDATA%\Programs\SIRR`.
+It needs no administrator rights and no network. The program goes to `%LOCALAPPDATA%\Programs\SIRR`. When VS Code is on the computer, the installer also installs the SIRR extension from the package (§7.2); `install.cmd -NoVSCode` does not. SIRR is then listed in Windows' "Installed apps", and the Start menu has a folder SIRR: "SIRR Command Prompt" (a terminal where `sirr` works) and "SIRR User Guide" (opens in Notepad).
 
 - **Update:** run `install.cmd` of the new package.
-- **Remove:** `install.cmd -Uninstall`.
+- **Remove:** Uninstall of SIRR in "Installed apps" (Settings → Apps), or `install.cmd -Uninstall`.
+
+**Or the MSI:** `sirr-<version>-windows-x64.msi`, next to the zip, installs the same files into the same folder with the same steps: double-click it for the usual setup wizard (welcome with SIRR's licence, progress, finish), or `msiexec /i sirr-<version>-windows-x64.msi /qn` to install without any window. It needs no administrator rights either. Each installer replaces an installation made with the other, and "Installed apps" lists SIRR once. The MSI does not stop SIRR: when SIRR still runs, the wizard names what runs and offers Retry after you close it; a silent installation stops with an error and changes nothing. It is not signed, so Windows names its publisher "unknown". (To build it, on Windows with the WiX Toolset: `python scripts/build_msi.py` after `build_user_bundle.py`.)
 
 Details: [User Guide §1](docs/USER-GUIDE.md#1-installing).
 
@@ -284,13 +286,13 @@ Design: D-06 to D-12, D-17 and D-42 in [DECISIONS.md](docs/DECISIONS.md).
 
 The extension adds SIRR to the VS Code activity bar: what listens, saved runs, sends, recordings and protocols. Sessions open in editor tabs, field charts in the SIRR Field panel, and rules files get problems, hover and completion. Every button does what one `sirr` command does and writes that command line to the Output channel SIRR.
 
-It is not on the marketplace. It is one file, `sirr-<version>.vsix`, on [GitHub Releases](https://github.com/zdlys/sirr/releases) next to the Windows package (to build it: `python tools/build_vsix.py`, into `dist/`, no Node needed). It installs offline:
+It is not on the marketplace. It is one file, `sirr-<version>.vsix`. The Windows package holds it, and `install.cmd` installs it when VS Code is on the computer. It is also on [GitHub Releases](https://github.com/zdlys/sirr/releases) next to the Windows package, for Linux and macOS and to install it by hand (to build it: `python tools/build_vsix.py`, into `dist/`, no Node needed). It installs offline:
 
 ```sh
 code --install-extension sirr-<version>.vsix
 ```
 
-With the Windows package installed, nothing more is needed. Otherwise set `sirr.python` to the Python that runs SIRR (empty: `python` on Windows, `python3` elsewhere). The versions of the extension and of SIRR must agree in the first two numbers.
+With SIRR from the Windows package, nothing more is needed. Otherwise set `sirr.python` to the Python that runs SIRR (empty: `python` on Windows, `python3` elsewhere). The versions of the extension and of SIRR must agree in the first two numbers.
 
 [Install](docs/VSCODE-INSTALL.md) · [Usage](vscode/README.md)
 
