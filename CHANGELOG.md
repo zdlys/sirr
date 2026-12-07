@@ -1,5 +1,18 @@
 # Changelog
 
+## Not released yet
+
+- **Browser viewer, a session with no messages (#8):** a run started from the Monitor screen,
+  or any other session with no messages, still showed the message selected before in the
+  message panel: its title ("Message #77 of 3,026"), fields, payload and "Same moment in" line,
+  and the status bar kept "#77 of 3,026". A message of the session before that was still being
+  read could also come in after the empty session opened. Now the panel of an empty session says
+  "No messages in this session." and the status bar says "no message shown". In a running session
+  the first message is selected when it comes (with Follow on). With Follow paused no message is
+  selected, and no row of the earlier session's number is marked. A field chosen in an empty
+  session says "No messages in this session." instead of "Reading the session…". A session
+  whose messages the filters all hide still says "No messages.".
+
 ## 1.0.7
 
 - **License:** SIRR is licensed under the GNU General Public License, version 3 or later
