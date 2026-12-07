@@ -259,7 +259,7 @@ commands, `selftest`), `demo` (the packaged demo protocol).
   rule's messages, from one refresh of its `LiveSession` (or one `SessionReader` for a
   session not recorded now). One line of JSON, a newline, then the index columns of each
   session. At most 100,000 messages of index in one answer (`more`: the client asks again
-  from `to`). The answer, and `/api/session`, name the first data file (`first`); when it
+  from `to` at once, also for a session that has ended). The answer, and `/api/session`, name the first data file (`first`); when it
   is not the client's, the oldest data files were removed and every message has a new
   number: the answer says `reset` and starts at 0. When the LiveSession saw
   the removed data files whole, the answer says `removed` (how many messages) instead: the

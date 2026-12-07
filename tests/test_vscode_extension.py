@@ -960,7 +960,7 @@ function random(seed) { let x = seed >>> 0 || 1; return () => { x ^= x << 13; x 
 /* The server: data files of messages (each message a unique time); the oldest file may be
    removed (the messages are numbered again). Its answer is the one of src/sirr/report/looks.py
    (plan): a JSON line, then the index columns of each look. */
-function Server() { this.files = [{ number: 1, ts: [] }]; this.next = 1000; }
+function Server() { this.files = [{ number: 1, ts: [] }]; this.next = 1000; this.running = true; }
 Server.prototype.grow = function (k) {
   for (let i = 0; i < k; i++) {
     let last = this.files[this.files.length - 1];
@@ -979,7 +979,7 @@ Server.prototype.answer = function (looks, budget) {
     budget -= end - have;
     const n = end - have, blob = new ArrayBuffer(13 * n), ts = new Float64Array(blob, 0, n), len = new Uint32Array(blob, 8 * n, n), st = new Uint8Array(blob, 12 * n, n);
     for (let i = 0; i < n; i++) { ts[i] = all[have + i]; len[i] = all[have + i] % 1000; st[i] = all[have + i] % 4; }
-    heads.push({ path: look.path, first, reset, count, from: have, to: end, more: end < count, index: 13 * n, session: { running: true } });
+    heads.push({ path: look.path, first, reset, count, from: have, to: end, more: end < count, index: 13 * n, session: { running: this.running } });
     blobs.push(new Uint8Array(blob));
   }
   const text = JSON.stringify({ looks: heads }), size = text.length + 1 + blobs.reduce((a, b) => a + b.length, 0);
@@ -1000,7 +1000,7 @@ function run(seed, tabs) {
   let now = 0, events = [], failures = [];
   const at = (time, what) => events.push({ time, what, order: events.length });
   const views = Array.from({ length: tabs }, (_, k) => ({ k, L: M.liveLooker(), S: { path: "p" + k, count: 0, first: null, ts: new Float64Array(0), length: new Uint32Array(0), status: new Uint8Array(0) },
-                                                    timer: null, watchdog: null, start: 0, sentHidden: 0, used: 0, stale: 0 }));
+                                                    timer: null, watchdog: null, start: 0, sentHidden: 0, used: 0, stale: 0, running: true, loaded: false }));
   function want(v) {
     if (v.timer) { v.timer.cancelled = true; v.timer = null; }
     if (!M.liveMay(v.L, now)) return;
@@ -1020,13 +1020,18 @@ function run(seed, tabs) {
       let atOnce = false;
       if (M.liveFresh(v.L, sent, v.S.path, v.S.count, v.S.first)) {
         M.takeIndex(v.S, a, index); v.used++; atOnce = a.more;
+        v.running = a.session.running; if (!a.more) v.loaded = true;
         check(v, "after an answer");
       } else v.stale++;
-      if (no === v.L.no) { v.watchdog.cancelled = true; schedule(v, M.liveDone(v.L, no) || atOnce); }
+      if (no === v.L.no) { v.watchdog.cancelled = true; schedule(v, M.liveDone(v.L, no) || atOnce, atOnce); }
     });
   }
-  function schedule(v, atOnce) {
+  // As media/session.js: the next look while the session is recorded, or the rest of an index
+  // in parts (also of a session that has ended); a tab shown again looks while it is recorded or
+  // has not got its whole index yet.
+  function schedule(v, atOnce, more) {
     if (v.timer) v.timer.cancelled = true;
+    if (!M.liveAgain(v.running, more)) return;
     if (atOnce) { want(v); return; }
     v.timer = { cancelled: false }; const t = v.timer;
     at(Math.max(now + 10, v.start + 80), () => { if (!t.cancelled) want(v); });
@@ -1046,9 +1051,11 @@ function run(seed, tabs) {
   for (let time = 0; time < 20000; time += 7) {
     at(time, () => server.grow(rnd() < 0.1 ? Math.floor(rnd() * 9) : 0));  // about 60 messages a second
     if (rnd() < 0.004) at(time, () => { server.removeOldest(); server.grow(30 + Math.floor(rnd() * 40)); });  // grows by more than it lost
-    if (rnd() < 0.02) { const v = views[Math.floor(rnd() * tabs)]; at(time, () => { if (M.liveShown(v.L, !v.L.visible)) want(v); }); }
+    if (rnd() < 0.02) { const v = views[Math.floor(rnd() * tabs)]; at(time, () => { if (M.liveShown(v.L, !v.L.visible) && (v.running || !v.loaded)) want(v); }); }
   }
-  at(20000, () => views.forEach(v => { if (M.liveShown(v.L, true)) want(v); }));  // all shown again at the end
+  // The run ends; then all are shown again: a tab hidden for a while gets the rest of the ended
+  // session in parts.
+  at(20000, () => { server.running = false; views.forEach(v => { if (M.liveShown(v.L, true) && (v.running || !v.loaded)) want(v); }); });
   while (events.length) {
     events.sort((a, b) => a.time - b.time || a.order - b.order);
     const e = events.shift();
@@ -1120,6 +1127,183 @@ print(JSON.stringify(out));
         True, 4, False,                     # given up after LOOK_TIMEOUT_MS: the old one's end changes nothing
         True, False, False, False,          # an answer is used only for the latest look and the same state
         [[13, [0, 1]], [0, []], [26, [13, 14]]]]
+
+
+# a whole page in jsc: the index of a session that has ended comes in parts ------
+
+PAGE_HARNESS = r"""
+/* A webview page (media/session.js or media/together.js) in jsc: a fake DOM, the timers of a
+   page, a fake extension host whose "call" answers come from a simulated report server. Its
+   /api/live answers as src/sirr/report/looks.py: at most BUDGET messages of index in one
+   answer for all its looks; a look that did not get all says `more` and `to`. */
+const nativeSetTimeout = setTimeout;
+let timerNo = 0, lastActivity = Date.now();
+const cancelled = new Set();
+var setTimeout = (f, ms) => { const id = ++timerNo; nativeSetTimeout(() => { if (!cancelled.has(id)) f(); }, ms || 0); return id; };
+var clearTimeout = id => { if (id) cancelled.add(id); };
+var setInterval = () => 0, clearInterval = () => {};
+var requestAnimationFrame = f => setTimeout(f, 4), cancelAnimationFrame = id => clearTimeout(id);
+var performance = { now: () => Date.now() };
+var MutationObserver = class { observe() {} disconnect() {} };
+var getComputedStyle = () => ({ getPropertyValue: () => "#888" });
+var TextDecoder = class { decode(b) { let t = ""; for (let i = 0; i < b.length; i++) t += String.fromCharCode(b[i]); return decodeURIComponent(escape(t)); } };
+const barTexts = [];
+/** An element that takes any property and any call. */
+function fake(name) {
+  const own = { clientHeight: 400, clientWidth: 800, scrollTop: 0, scrollLeft: 0, scrollHeight: 0, offsetHeight: 20, offsetWidth: 100, value: "",
+                innerHTML: "", textContent: "", children: [], childNodes: [], firstChild: null, nextSibling: null, parentNode: null };
+  let self;
+  self = new Proxy(function () { return self; }, {
+    get(target, key) {
+      if (key === Symbol.toPrimitive) return () => 0;
+      if (key === "then") return undefined;
+      if (key in own && own[key] !== null) return own[key];
+      if (key === "getContext" || key === "querySelector" || key === "closest" || key === "getAttribute") return () => null;
+      if (key === "querySelectorAll") return () => [];
+      if (key === "contains") return () => false;
+      if (key === "getBoundingClientRect") return () => ({ top: 0, left: 0, width: 800, height: 400, bottom: 400, right: 800 });
+      return (own[key] = fake(`${name}.${String(key)}`));
+    },
+    set(target, key, value) { own[key] = value; if (name === "#bar" && key === "innerHTML") barTexts.push(String(value)); return true; },
+    apply() { return self; },
+  });
+  return self;
+}
+const elements = {};
+var document = { getElementById: id => elements[id] || (elements[id] = fake("#" + id)), body: fake("body"), createElement: tag => fake(`<${tag}>`),
+                 addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], activeElement: null };
+const listeners = {};
+var window = { addEventListener(type, handler) { (listeners[type] = listeners[type] || []).push(handler); }, innerWidth: 1200, innerHeight: 800 };
+var PerformanceObserver = undefined;
+
+const BUDGET = 100000;
+const sessions = {};   // path -> { count, running }
+const served = {};     // path -> the end of the index the page got
+const lives = [];      // the looks of each /api/live request: [{path, from}]
+const posted = [];     // what the page told the extension (state, ended)
+function liveAnswer(looks) {
+  let budget = BUDGET;
+  const heads = [], blobs = [];
+  for (const look of looks) {
+    const s = sessions[look.path], count = s.count, have = look.from > count ? 0 : look.from, end = Math.min(count, have + budget), n = end - have;
+    budget -= n;
+    const blob = new ArrayBuffer(13 * n), ts = new Float64Array(blob, 0, n), st = new Uint8Array(blob, 12 * n, n);
+    for (let i = 0; i < n; i++) { ts[i] = 1.7e15 + (have + i) * 1000; st[i] = (have + i) % 20 === 0 ? 1 : 0; }
+    const a = { path: look.path, first: 1, reset: false, count, from: have, to: end, more: end < count, index: 13 * n,
+                session: { running: s.running, info: { protocol: "demo", port: 5005, end: s.running ? null : "x" }, parts: [[0, count]], partsFrom: 0 } };
+    if (!a.more && look.hits) a.hits = { hits: [], rules: 0, more: 0, other: 0, fields: [] };
+    if (!a.more && look.rows && look.rows.tail) a.rows = { rows: [] };
+    if (!a.more && look.message === "last" && count) a.message = { n: count - 1, fields: {} };
+    served[look.path] = Math.max(served[look.path] || 0, end);
+    heads.push(a); blobs.push(new Uint8Array(blob));
+  }
+  const text = JSON.stringify({ looks: heads }), out = new Uint8Array(text.length + 1 + blobs.reduce((a, b) => a + b.length, 0));
+  for (let i = 0; i < text.length; i++) out[i] = text.charCodeAt(i);
+  out[text.length] = 10;
+  let offset = text.length + 1;
+  for (const b of blobs) { out.set(b, offset); offset += b.length; }
+  return out.buffer;
+}
+function deliver(data) { lastActivity = Date.now(); for (const handler of listeners.message || []) handler({ data }); }
+var acquireVsCodeApi = () => ({
+  getState: () => ({}), setState() {},
+  postMessage(m) {
+    lastActivity = Date.now();
+    if (m.type === "call") {
+      let data = {};
+      if (m.name === "live") { const looks = JSON.parse(m.query.looks); lives.push(looks.map(l => ({ path: l.path, from: l.from }))); data = liveAnswer(looks); }
+      else if (m.name === "rows") data = { rows: [] };
+      else if (m.name === "running") data = { runs: [] };
+      setTimeout(() => deliver({ type: "reply", id: m.id, ok: true, data }), 2);
+    } else if (m.type === "state" || m.type === "ended") posted.push({ type: m.type, count: m.count, running: m.running });
+  },
+});
+/** `then()` once the page has been quiet for a while (no message either way). */
+function settled(then) {
+  const check = () => { if (Date.now() - lastActivity > 300) { then(); quit(); } else nativeSetTimeout(check, 50); };
+  nativeSetTimeout(check, 50);
+}
+const module = { exports: {} };
+"""
+
+
+def _page(page: str, scenario: str) -> Any:
+    """media/look.js and the page `page` (session.js or together.js) whole, in jsc with a fake
+    DOM and a simulated report server (PAGE_HARNESS); `scenario` drives it and prints JSON."""
+    script = (PAGE_HARNESS + (VSCODE / "media" / "look.js").read_text(encoding="utf-8")
+              + (VSCODE / "media" / page).read_text(encoding="utf-8") + scenario)
+    return _run_jsc(script)
+
+
+def _ended_tab(count: int) -> Any:
+    return _page("session.js", f"""
+const P = "demo@5005/20261201-120000";
+sessions[P] = {{ count: {count}, running: false }};
+deliver({{ type: "visible", visible: true }});
+deliver({{ type: "open", path: P, date: "" }});
+settled(() => print(JSON.stringify({{ froms: lives.map(l => l[0].from), last: posted[posted.length - 1] || null, served: served[P],
+                                     loading: barTexts.filter(t => t.includes("Loading")).map(t => t.replace(/<[^>]*>/g, "")) }})));
+""")
+
+
+@pytest.mark.skipif(not JSC.exists(), reason="needs JavaScriptCore's jsc (macOS)")
+def test_a_session_tab_opens_an_ended_session_of_any_length_whole() -> None:
+    """#7: an ended session of more than 100,000 messages (the index of one answer) stopped at
+    #100,000 or stayed empty: the tab asked again only while the session was recorded."""
+    found = _ended_tab(250_000)
+    assert found["froms"] == [0, 100_000, 200_000]
+    assert found["served"] == 250_000 and found["last"] == {"type": "state", "count": 250_000, "running": False}
+    # The bar says how far the load is while its parts come; drawn once, at the end.
+    assert found["loading"] == ["Loading… 100,000 of 250,000 messages", "Loading… 200,000 of 250,000 messages"]
+    found = _ended_tab(660_000)
+    assert found["froms"] == [0, 100_000, 200_000, 300_000, 400_000, 500_000, 600_000]
+    assert found["served"] == 660_000 and found["last"] == {"type": "state", "count": 660_000, "running": False}
+    found = _ended_tab(90_000)  # one part: no progress text
+    assert found["froms"] == [0] and found["last"]["count"] == 90_000 and found["loading"] == []
+
+
+@pytest.mark.skipif(not JSC.exists(), reason="needs JavaScriptCore's jsc (macOS)")
+def test_a_live_tab_shown_after_its_run_ended_gets_the_rest_in_parts() -> None:
+    """A live tab hidden while its run records 250,000 messages more and ends: shown again, it
+    gets them all, though the first part already says that the session is not recorded now."""
+    found = _page("session.js", """
+const P = "demo@5005/20261201-120000";
+sessions[P] = { count: 500, running: true };
+deliver({ type: "visible", visible: true });
+deliver({ type: "open", path: P, date: "" });
+nativeSetTimeout(() => {
+  deliver({ type: "visible", visible: false });
+  nativeSetTimeout(() => {
+    sessions[P].count += 250000; sessions[P].running = false;
+    deliver({ type: "visible", visible: true });
+    settled(() => print(JSON.stringify({ last: posted[posted.length - 1] || null, served: served[P] })));
+  }, 300);
+}, 400);
+""")
+    assert found == {"last": {"type": "ended", "count": 250_500, "running": False}, "served": 250_500}
+
+
+@pytest.mark.skipif(not JSC.exists(), reason="needs JavaScriptCore's jsc (macOS)")
+def test_together_gets_the_whole_index_of_ended_sessions() -> None:
+    """Together had the same fault: 170,000 messages of two ended sessions in one answer of
+    at most 100,000 stopped after the first part."""
+    found = _page("together.js", """
+const A = "demo@5005/20261201-120000", B = "demo@5006/20261201-120000";
+sessions[A] = { count: 80000, running: false }; sessions[B] = { count: 90000, running: false };
+deliver({ type: "open", title: "Together", live: false, paths: [A, B] });
+settled(() => print(JSON.stringify({ served: [served[A], served[B]], looks: lives.length })));
+""")
+    assert found == {"served": [80_000, 90_000], "looks": 2}
+
+
+@pytest.mark.skipif(not JSC.exists(), reason="needs JavaScriptCore's jsc (macOS)")
+def test_the_page_looks_again_while_recorded_or_while_the_index_comes_in_parts() -> None:
+    script = ("const module = { exports: {} };\n" + (VSCODE / "media" / "look.js").read_text(encoding="utf-8")
+              + "\nconst M = module.exports;\nprint(JSON.stringify([M.liveAgain(true, false), M.liveAgain(false, true), M.liveAgain(false, false), "
+              + "M.loadingText(200000, 660000)]));")
+    assert _run_jsc(script) == [True, True, False, "Loading… 200,000 of 660,000 messages"]
+    for page in ("session.js", "together.js"):
+        assert "liveAgain(" in (VSCODE / "media" / page).read_text(encoding="utf-8")
 
 
 # drawing in the webview ------------------------------------------------------

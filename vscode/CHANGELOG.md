@@ -1,5 +1,9 @@
 # Changelog
 
+## Not released yet
+
+- A session tab opens an ended session of more than 100,000 messages whole (it stopped at #100,000 or stayed empty); the bar says how far the load is. Together gets all messages of its ended sessions too (#7).
+
 ## 1.0.7
 
 - No change in the extension; it is licensed under the GNU General Public License, version 3 or later.

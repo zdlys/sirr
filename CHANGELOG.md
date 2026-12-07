@@ -1,5 +1,14 @@
 # Changelog
 
+## Not released yet
+
+- **VS Code, a large session that has ended (#7):** a session of more than 100,000 messages
+  opened incomplete or empty. The header said 100,000 messages, End stopped at #100,000, and a
+  session of 660,000 messages showed no list for minutes. The tab got the first 100,000 messages
+  of the index and asked for the rest only while the session was recorded. It now asks for the
+  rest at once, also of an ended session, and the bar says how far the load is ("Loading…
+  200,000 of 660,000 messages"). Together had the same fault and is fixed too.
+
 ## 1.0.7
 
 - **License:** SIRR is licensed under the GNU General Public License, version 3 or later
