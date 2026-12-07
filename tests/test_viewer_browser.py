@@ -627,6 +627,43 @@ def test_a_live_session_that_starts_empty_selects_only_its_own_messages(
         paused.stop(60)
 
 
+FOLLOWING = """(() => { const row = document.querySelector('#list-inner .row.selected');
+  return { follow: document.getElementById('follow').textContent, selected: row ? row.textContent.split(' ')[0] : null }; })()"""
+
+
+def test_end_follows_a_live_session_again(page: DevTools, served: tuple[ReportServer, Path], prepared: DataFolder,
+                                          demo_decoder: KaitaiDecoder) -> None:
+    """docs/KEYS.md: live, End follows again. Home pauses Follow; End selects the newest
+    message and follows the messages that come after it (before, End only selected the last
+    row and Follow stayed paused). In a session that is not live, End is the last message."""
+    server, recorded = served
+    recordings = prepared.root / "recordings"
+    writer, written = _live_writer(recordings, f"{PLAIN_PROTOCOL}@6014", prepared.root)
+    key = "document.dispatchEvent(new KeyboardEvent('keydown', {key: '%s'}))"
+    try:
+        _send_to(writer, written, demo_decoder, 0, 5)
+        assert writer.session_directory is not None
+        page.open(server.url(writer.session_directory), 1090, 760)
+        assert page.wait_for(f"(s => s.selected === '#5' && s.follow === 'Follow')({FOLLOWING})"), page.evaluate(FOLLOWING)
+        page.evaluate(key % "Home")
+        assert page.evaluate(FOLLOWING) == {"follow": "Paused", "selected": "#1"}
+        _send_to(writer, written, demo_decoder, 5, 3)
+        assert page.wait_for(f"(s => s.follow === 'Paused · 3 new')({FOLLOWING})"), page.evaluate(FOLLOWING)
+        page.evaluate(key % "End")
+        assert page.evaluate(FOLLOWING) == {"follow": "Follow", "selected": "#8"}
+        _send_to(writer, written, demo_decoder, 8, 4)
+        shown = page.wait_for(f"(s => s.selected === '#12' && s)({FOLLOWING})") or page.evaluate(FOLLOWING)
+        assert shown == {"follow": "Follow", "selected": "#12"}, shown
+    finally:
+        writer.stop(60)
+    page.open(server.url(recorded), 1090, 760)  # not live: End is the last message, no Follow
+    assert page.wait_for("state.rows && state.rows.length > 0")
+    page.evaluate(key % "Home")
+    page.evaluate(key % "End")
+    assert page.evaluate("document.getElementById('follow').hidden")
+    assert page.evaluate(FOLLOWING)["selected"] == "#40"
+
+
 # answers with a limit, in the browser viewer and in the VS Code pages ---------
 
 VSCODE = Path(__file__).resolve().parent.parent / "vscode"

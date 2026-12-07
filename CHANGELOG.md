@@ -2,6 +2,11 @@
 
 ## Not released yet
 
+- **Browser viewer, a live session:** `End` selected the last message but Follow stayed paused,
+  so the selection did not move with the new messages. Now `End` in a live session follows
+  again, as in the terminal monitor and VS Code (docs/KEYS.md); in a session that is not live
+  it stays the last message.
+
 - **A data folder of 0.18 or before (#2, D-56):** every command stopped and said to run
   `sirr migrate`. In a terminal the command now shows what will change (the lines of
   `sirr migrate --dry-run`, kept short) and asks `Migrate now? [Y/n]`: Enter or y migrates and
