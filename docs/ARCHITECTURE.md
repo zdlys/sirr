@@ -334,7 +334,10 @@ commands, `selftest`), `demo` (the packaged demo protocol).
   with `configparser` alone and turns each into a saved run, moves rules files
   next to their protocol, writes changed settings to `<p>.ini` and moves
   `configs/` and `rules/` to `.trash/`. While `configs/` exists, `data_folder()`
-  raises `MigrationNeeded` and every other command stops.
+  asks `Migrate now? [Y/n]` when standard input and output are a terminal (#2)
+  and goes on after a yes; else (no terminal, or n) it raises `MigrationNeeded`
+  and every other command stops. The VS Code extension reads that message from
+  `sirr report --serve` and asks with a Migrate button (`vscode/src/migrate.js`).
 - `schema`: reads the fields of a `.ksy` (YAML) for the rules template and
   `rules check`. The monitoring runtime never reads `.ksy` files.
 - `rules_tool`: the rules template and the check against the schema.

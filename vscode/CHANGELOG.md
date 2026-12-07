@@ -1,5 +1,12 @@
 # Changelog
 
+## Not released yet
+
+- A data folder of 0.18 or before stopped the extension with "sirr report --serve ended with
+  code 1". It now asks to migrate it, with what changes and a Migrate button, and starts after
+  Migrate without a reload. Without it the views say how to migrate later (SIRR: Migrate the
+  data folder).
+
 ## 1.0.7
 
 - No change in the extension; it is licensed under the GNU General Public License, version 3 or later.

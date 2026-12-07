@@ -47,6 +47,15 @@ when the extension is deactivated (its standard input closes). The trees and the
 item (`SIRR ● lab: 5005 · not saved: 5009`, or `SIRR · nothing listens`) are refreshed every
 2 seconds from `/api/running`.
 
+A data folder of 0.18 or before (it has a `configs` folder) keeps the server from starting.
+The extension then asks as the terminal does: a modal message "The data folder … is from a
+version before 0.19. Migrate it now?" with what `sirr migrate --dry-run` would do, and a
+Migrate button. Migrate runs `sirr migrate` (shown in the Output "SIRR") and starts SIRR,
+without a reload. Nothing is deleted: `configs` and `rules` go to the data folder's `.trash`,
+and recordings are not touched. Without Migrate the views and the status bar item
+(`SIRR · data folder to migrate`) say what is wrong; **SIRR: Migrate the data folder** in the
+Command Palette, the button in the views or a click on the status bar item asks again.
+
 ## Words
 
 The UI uses one word for one thing (D-38). A run is named `protocol@port` (`demo@5001`):

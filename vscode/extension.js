@@ -31,6 +31,8 @@ const { TogetherTabs } = require("./src/together");
 // Outlines (SIRR Details and VS Code's own) and the rules preview.
 const { OutlineSource, registerSymbols } = require("./src/outline");
 const { RulesPreviews } = require("./src/preview");
+// #2: a data folder of 0.18 or before: the question of the terminal, with a Migrate button.
+const { oldDataFolder, sirrRunner, askToMigrate } = require("./src/migrate");
 
 const EXTENSION_VERSION = require("./package.json").version;
 const POLL_MS = 2000;
@@ -74,6 +76,16 @@ async function activate(context) {
   status.show();
   context.subscriptions.push(status);
 
+  // #2: SIRR: Migrate the data folder. While the data folder of 0.18 or before keeps SIRR from
+  // starting, `migration` asks again and starts SIRR after Migrate; else it says there is nothing.
+  let migration = null;
+  context.subscriptions.push(vscode.commands.registerCommand("sirr.migrate", async () => {
+    if (migration) return migration();
+    if (await askToMigrate(vscode.window, sirrRunner({ python, env }), output, "") === "nothing") {
+      vscode.window.showInformationMessage("SIRR: the data folder has nothing to migrate.");
+    }
+  }));
+
   // D-31 rule 4: the extension's version is SIRR's; the first two numbers must agree.
   const found = await checkVersion(python, env);
   if (found.error) {
@@ -90,15 +102,56 @@ async function activate(context) {
     return;
   }
 
+  const deps = { output, status, python, env, outlines, sessionInfo, bytesView, ruleHits };
   server = new SirrServer(python, env, output);
   let info;
   try {
     info = await server.start();
   } catch (error) {
+    const folder = oldDataFolder(server.errors);
+    if (folder !== null) {
+      // #2: ask as the terminal does; after Migrate SIRR starts here, without a reload.
+      let busy = false;
+      migration = async () => {
+        if (busy) return;
+        busy = true;
+        try {
+          if (!await askToMigrate(vscode.window, sirrRunner({ python, env }), output, folder)) return;
+          migration = null;
+          await vscode.commands.executeCommand("setContext", "sirr.needsMigration", false);
+          status.text = "SIRR · starting…";
+          status.command = "sirr.showOutput";
+          status.tooltip = undefined;
+          server = new SirrServer(python, env, output);
+          try {
+            info = await server.start();
+          } catch (again) {
+            status.text = "SIRR · server failed";
+            vscode.window.showErrorMessage(`SIRR: ${again.message || again}`);
+            return;
+          }
+          await serve(context, info, deps);
+        } finally {
+          busy = false;
+        }
+      };
+      status.text = "SIRR · data folder to migrate";
+      status.tooltip = `The data folder ${folder} is from a version before 0.19.\nClick: migrate it`;
+      status.command = "sirr.migrate";
+      // Without Migrate the views say what is wrong and how to migrate later (viewsWelcome).
+      await vscode.commands.executeCommand("setContext", "sirr.needsMigration", true);
+      migration();
+      return;
+    }
     status.text = "SIRR · server failed";
     vscode.window.showErrorMessage(`SIRR: ${error.message || error}`);
     return;
   }
+  await serve(context, info, deps);
+}
+
+/** SIRR runs: the views, the commands and the status bar over the server's control API. */
+async function serve(context, info, { output, status, python, env, outlines, sessionInfo, bytesView, ruleHits }) {
   const api = new Api(info.url, info.token);
   context.subscriptions.push({ dispose: () => api.close() });  // its kept connections
   output.appendLine(`# sirr report --serve: ${info.url}`);

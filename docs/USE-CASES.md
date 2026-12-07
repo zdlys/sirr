@@ -251,7 +251,9 @@ activity bar (see [VSCODE-INSTALL.md](VSCODE-INSTALL.md)). The User Guide has a
 
 ## An old data folder (0.18 or before)
 
-Every command stops and says so while the folder has `configs\`. Run:
+While the folder has `configs\`, a command in a terminal shows what will change and asks
+`Migrate now? [Y/n]`; Enter migrates and the command goes on. VS Code asks the same with a
+Migrate button. A script gets no question: the command stops and says so. By hand:
 
 ```
 sirr migrate --dry-run

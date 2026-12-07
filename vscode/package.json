@@ -379,6 +379,10 @@
         "icon": { "light": "media/icons/ui/output-light.svg", "dark": "media/icons/ui/output.svg" }
       },
       {
+        "command": "sirr.migrate",
+        "title": "SIRR: Migrate the data folder"
+      },
+      {
         "command": "sirr.openRecordingExternal",
         "title": "Open in the browser",
         "category": "SIRR",
@@ -1167,6 +1171,10 @@
       ],
       "commandPalette": [
         {
+          "command": "sirr.migrate",
+          "when": "sirr.needsMigration"
+        },
+        {
           "command": "sirr.addToPort",
           "when": "false"
         },
@@ -1749,6 +1757,26 @@
         "view": "sirr.protocols",
         "when": "sirr.noProtocols",
         "contents": "No protocol yet. Add the .hexpat or .ksy of your protocol definition; SIRR makes the parser and a rules file.\n[Add protocol…](command:sirr.addProtocol)\n[Get started](command:workbench.action.openWalkthrough?%22sirr.sirr%23sirr.start%22)"
+      },
+      {
+        "view": "sirr.protocols",
+        "when": "sirr.needsMigration",
+        "contents": "SIRR cannot start: the data folder is from a version before 0.19 (it has a configs folder). Migrate it: each config becomes a saved run, and its rules file moves next to its protocol. Nothing is deleted: configs and rules go to the trash of the data folder, and recordings are not touched.\n[Migrate the data folder](command:sirr.migrate)\nIn a terminal: sirr migrate (sirr migrate --dry-run shows what it changes)."
+      },
+      {
+        "view": "sirr.monitor",
+        "when": "sirr.needsMigration",
+        "contents": "SIRR cannot start until the data folder is migrated (see Protocols).\n[Migrate the data folder](command:sirr.migrate)"
+      },
+      {
+        "view": "sirr.send",
+        "when": "sirr.needsMigration",
+        "contents": "SIRR cannot start until the data folder is migrated (see Protocols).\n[Migrate the data folder](command:sirr.migrate)"
+      },
+      {
+        "view": "sirr.recordings",
+        "when": "sirr.needsMigration",
+        "contents": "SIRR cannot start until the data folder is migrated (see Protocols).\n[Migrate the data folder](command:sirr.migrate)"
       }
     ],
     "walkthroughs": [

@@ -1,5 +1,15 @@
 # Changelog
 
+## Not released yet
+
+- **A data folder of 0.18 or before (#2):** every command stopped and said to run
+  `sirr migrate`. In a terminal the command now shows what will change (the lines of
+  `sirr migrate --dry-run`, kept short) and asks `Migrate now? [Y/n]`: Enter or y migrates and
+  the command goes on, n changes nothing and stops as before. Without a terminal (a script, a
+  pipe, a scheduled task) nothing is asked and nothing changes; the message and the exit code
+  stay. The VS Code extension asks the same in a message with a Migrate button and then starts
+  without a reload. Nothing is deleted: the old files go to the trash of the data folder.
+
 ## 1.0.7
 
 - **License:** SIRR is licensed under the GNU General Public License, version 3 or later
