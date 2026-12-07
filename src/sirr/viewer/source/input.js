@@ -356,8 +356,11 @@ document.addEventListener("keydown", event => {
   else if (event.key === "PageDown") row = state.selected + page;
   else if (event.key === "PageUp") row = state.selected - page;
   else if (event.key === "Home") row = 0;
-  else if (event.key === "End") row = state.rows.length - 1;
-  else if (key === "n") {
+  else if (event.key === "End") {
+    // docs/KEYS.md: live, End follows again (the newest message, and those that come).
+    if (live.timer) { event.preventDefault(); setFollow(true); return; }
+    row = state.rows.length - 1;
+  } else if (key === "n") {
     const step = back ? -1 : 1;
     for (let r = state.selected + step; r >= 0 && r < state.rows.length; r += step) {
       if (isAnomalyRow(state.rows[r])) { row = r; break; }

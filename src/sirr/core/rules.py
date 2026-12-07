@@ -10,6 +10,7 @@ array element). Keys:
 - ``min`` / ``max``: inclusive numeric range (enum fields use their number).
 - ``never_decreases = true``: the value must not be smaller than in the
   previous decoded message (equal is fine), e.g. a timestamp or a counter.
+  A new session starts the comparison anew (``RuleEvaluator.forget_previous``).
 - ``when``: the rule applies only to messages in which this condition holds
   (``sirr.core.conditions``, D-14). The section name may then carry a label,
   ``[status.flag #valid]``, so that one field can have several rules; the
@@ -423,6 +424,12 @@ class RuleEvaluator:
         other._matched, other._unmatched = list(self._matched), self._unmatched
         other._previous, other._previous_when = dict(self._previous), dict(self._previous_when)
         return other
+
+    def forget_previous(self) -> None:
+        """Forget the values ``never_decreases`` compares with: the next message has no message
+        before it (a new session). Which rules have matched a field is kept."""
+        self._previous = {}
+        self._previous_when = {}
 
     @property
     def unmatched(self) -> tuple[str, ...]:

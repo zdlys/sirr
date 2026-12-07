@@ -361,6 +361,9 @@ class MonitorApp:
                                    "received": counted.received, "dropped": counted.dropped}
                 if writer.switch(marker, SWITCH_TIMEOUT_SECONDS / 2):
                     state.start_session(counted)
+                    # The first message of the next session has no message before it:
+                    # never_decreases does not compare it with the ended session's last.
+                    rules.forget_previous()
                 else:
                     marker.done.set()  # no room in the recording queue: not switched
 

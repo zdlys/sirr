@@ -19,7 +19,7 @@ the key without Shift: Shift goes the other way, or further.
 | `↑` `↓` | one row up / down in the main list | ✓ | ✓ | ✓ | ✓ (also in its Together) |
 | `k` `j` | as `↑` `↓` | ✓ | — | — | — |
 | `PgUp` `PgDn` | a page up / down in the main list | ✓ | ✓ | ✓ | ✓ (also in its Together) |
-| `Home` `End` | the first / the last row of the main list; live, `End` follows again | ✓ | ✓ | ✓ | ✓ (also in its Together) |
+| `Home` `End` | the first / the last row of the main list; live, `End` follows again | ✓ | ✓ | ✓ | ✓ (in its Together: the last row only, it does not follow) |
 | `Tab` `Shift+Tab` | the next / the previous array or structure in the field tree | ✓ | — | — | — (the focus moves, as on every page) |
 | `Space` `Enter` | open or close the array under the cursor | ✓ | — | — | — (`Enter` presses a focused button or row) |
 | `e` `c` | expand / collapse all | ✓ | ✓ | ✓ (one fold state for all columns) | ✓ |

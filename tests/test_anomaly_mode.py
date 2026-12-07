@@ -14,11 +14,11 @@ from conftest import make_snapshot
 from demo_messages import DEMO_PARSER_PATH, DemoSample, build_message
 from sirr.cli import EXIT_CONFIG_ERROR, EXIT_OK, main
 from sirr.core import RuleEvaluator, load_rules, process_packet
-from sirr.decoding import EnumValue, KaitaiDecoder, NormalizedStruct, load_parser_class, normalize
+from sirr.decoding import KaitaiDecoder, load_parser_class, normalize
 from sirr.network import RawPacket
-from sirr.recording import DATAGRAMS_DROPPED, SessionWriter, SessionReader, record_for
+from sirr.recording import DATAGRAMS_DROPPED, SessionWriter, SessionReader
 from sirr.ui import TerminalMonitor
-from sirr.ui.anomalies import REVIEW_HELP, AnomalyView, message_from_record
+from sirr.ui.anomalies import REVIEW_HELP, AnomalyView
 from sirr.ui.keys import Key
 from sirr.ui.terminal import NO_SAVED_NOTICE, RESET_KEPT_NOTICE
 
@@ -59,22 +59,39 @@ def _render(view: AnomalyView, console: Console) -> str:
     return console.export_text()
 
 
-def test_recorded_fields_become_a_tree_again(demo_decoder: KaitaiDecoder) -> None:
-    samples = (DemoSample(channel=1, kind=2, value=-5, x=0.5, y=1.5),)
-    packet = RawPacket(build_message(samples=samples), START, "192.0.2.1", 4000)
-    record = record_for(process_packet(packet, demo_decoder))
-    message = message_from_record(record)
-    assert isinstance(message, NormalizedStruct) and message.type_name == "DemoProtocol"
-    decoded = normalize(demo_decoder.decode(packet.payload).message)  # type: ignore[arg-type]
-    header = message.fields["header"]
-    assert isinstance(header, NormalizedStruct)
-    assert header.fields["message_type"] == EnumValue("telemetry", 1)
-    status = message.fields["status"]
-    assert isinstance(status, NormalizedStruct)
-    assert status.raw == decoded.fields["status"].raw  # type: ignore[union-attr]
-    (sample,) = message.fields["samples"]  # type: ignore[misc]
-    assert sample.fields["value"] == -5 and sample.fields["position"].fields == {"x": 0.5, "y": 1.5}
-    assert message_from_record({"decode_status": "error"}) is None
+def test_a_recorded_message_is_the_live_message_again(session: Path, demo_decoder: KaitaiDecoder) -> None:
+    reader = SessionReader(session)
+    record, message = reader.record_and_message(1)
+    assert record == reader.record(1) and record["warnings"]
+    assert message == normalize(demo_decoder.decode(build_message(sequence=2, version=3)).message)  # type: ignore[arg-type]
+    record, partial = reader.record_and_message(3)  # a decoding error: the fields read before it
+    assert record["decode_status"] == "error" and partial is not None
+    assert partial.fields["header"].fields["sequence"] == 4  # type: ignore[union-attr]
+
+
+def test_the_anomaly_view_shows_a_message_as_the_live_view_does(
+    session: Path, demo_decoder: KaitaiDecoder
+) -> None:
+    # The same message, the same rows: bytes as hex pairs (not '444d'), structures with
+    # their type names (Header, StatusFlags, Sample).
+    view = AnomalyView(SessionReader(session), collapse_threshold=16)
+    anomaly = _render(view, _console())
+    monitor = TerminalMonitor("0.0.0.0:5005", 16, console=_console())
+    live = monitor.render(make_snapshot(received_count=2, latest_message=normalize(
+        demo_decoder.decode(build_message(sequence=2, version=3)).message)))  # type: ignore[arg-type]
+    console = _console()
+    console.print(live)
+    shown = console.export_text()
+
+    def rows(text: str) -> list[list[str]]:
+        names = ("magic", "header", "status", "[0]", "x", "device_name")
+        return [line.replace("›", " ").split()[:3] for line in text.splitlines()
+                if line.split()[:1] and line.replace("›", " ").split()[0] in names]
+
+    assert rows(anomaly) == rows(shown)
+    assert ["header", "Header"] == rows(anomaly)[0][:2]
+    assert ["magic", "44", "4d"] in rows(anomaly)
+    assert ["status", "StatusFlags", "raw"] in rows(anomaly) and ["[0]", "Sample"] in rows(anomaly)
 
 
 def test_anomalies_are_shown_one_after_the_other(session: Path) -> None:

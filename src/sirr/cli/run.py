@@ -177,6 +177,76 @@ def parse_run_line(data: DataFolder, words: list[str], saved: tuple[str, int]) -
         raise ValueError(str(exc)) from None
 
 
+def startup_problem(runs: Sequence[RunSpec]) -> str | None:
+    """Why ``sirr run`` would not start the runs together, found without listening: the
+    checks of the start (one port on two addresses, the parsers and rules files, the check
+    before start of a shared port, D-08), whose kept result the start then takes. None: they start."""
+    problem = _conflict(runs)
+    if problem:
+        return problem
+    try:
+        if all(run.bare for run in runs):
+            for run in runs:
+                MonitorApp.create_bare(run)
+        else:
+            create_apps(runs)  # made, not started: no port opens, no folder is made
+    except StartupError as exc:
+        return str(exc)
+    return None
+
+
+def _same_runs(first: Sequence[RunSpec], second: Sequence[RunSpec]) -> bool:
+    """Whether two lines describe the same runs: the same protocols on the same ports, with the
+    same rules files."""
+    def key(runs: Sequence[RunSpec]) -> list[tuple[str, str]]:
+        return sorted((run.name, str(run.rules_file)) for run in runs)
+
+    return key(first) == key(second)
+
+
+def check_saved_line(data: DataFolder, name: str, words: list[str]) -> int | None:
+    """``words`` as a new line of saved/NAME.run, checked as ``sirr run --saved NAME`` would
+    check the file with it (D-21, rule 5): the number of the line that holds the same runs
+    already (it is not added again), or None.
+
+    Raises ``ValueError`` with the reason the start would give: the line itself, a run that
+    another line has (each protocol listens on each port once), or the runs of all lines
+    together (two protocols on one port that SIRR cannot tell apart). A line of the file that
+    cannot be read is not checked against: the start names it, and ``sirr saved remove``
+    removes it.
+    """
+    from sirr.run.saved import SavedError, kind_of, read_lines
+
+    runs = parse_run_line(data, words, (f"{name}.run", 0))
+    lines: list[tuple[int, list[str]]] = []
+    if kind_of(data, name) == "run":
+        try:
+            lines = read_lines(data, name, "run")
+        except SavedError:
+            lines = []
+    others: list[RunSpec] = []
+    where: dict[str, int] = {}
+    for number, line in lines:
+        try:
+            found = parse_run_line(data, line, (f"{name}.run", number))
+        except ValueError:
+            continue
+        if line == words or _same_runs(found, runs):
+            return number
+        for run in found:
+            if run.name not in where:  # a run in two lines already: the start names both
+                where[run.name] = number
+                others.append(run)
+    for run in runs:
+        if run.name in where:
+            raise ValueError(f"{run.name} is in line {where[run.name]} of saved/{name}.run already, and a "
+                             "saved run listens with each protocol on each port once")
+    problem = startup_problem([*others, *runs])
+    if problem:
+        raise ValueError(problem)
+    return None
+
+
 def _without_option(argv: Sequence[str], option: str) -> list[str]:
     """``argv`` without ``option`` and its value (``--save lab`` or ``--save=lab``)."""
     words = list(argv)
@@ -264,12 +334,17 @@ def run_main(argv: Sequence[str]) -> int:
         print(f"{PROG_NAME}: {problem}", file=sys.stderr)
         return EXIT_CONFIG_ERROR
     if args.save:
+        line = _without_option(argv, "--save")
         try:
-            number = add_line(data, args.save, "run", _without_option(argv, "--save"))
-        except SavedError as exc:
-            print(f"{PROG_NAME}: {exc}", file=sys.stderr)
+            number = check_saved_line(data, args.save, line)
+            if number is None:
+                number = add_line(data, args.save, "run", line)
+                print(f"Saved as line {number} of saved/{args.save}.run: {PROG_NAME} run --saved {args.save}")
+            else:  # the command again: nothing to add
+                print(f"Line {number} of saved/{args.save}.run is this run already; not added again")
+        except (SavedError, ValueError) as exc:
+            print(f"{PROG_NAME}: not saved to saved/{args.save}.run: {exc}", file=sys.stderr)
             return EXIT_CONFIG_ERROR
-        print(f"Saved as line {number} of saved/{args.save}.run: {PROG_NAME} run --saved {args.save}")
 
     try:
         if all(run.bare for run in runs):

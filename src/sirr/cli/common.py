@@ -205,7 +205,7 @@ def _no_sessions(name: str) -> str:
     data = DataFolder(data_directory())
     if split_run_name(name) is None and not data.protocol_folder(name).is_dir():
         known = ", ".join(data.protocol_names()) or "none"
-        return f"there is no protocol {name!r} and no recording of it (protocols: {known})"
+        return f"there is no protocol {name!r} and no recording of it (protocols: {known}); {SESSION_FORMS}"
     return f"no session recorded yet for {name} (in {data.recordings})"
 
 
@@ -235,14 +235,60 @@ def _choose_session(name: str) -> Path | str:
     return f"not a choice: {answer!r}"
 
 
-def _session_argument(text: str) -> Path | str:
-    """A session folder, or a session of a protocol chosen by name; or an error message."""
+SESSION_FORMS = ("give RUN/SESSION as SIRR prints it (meter@5005/20261124-145800), RUN alone for its "
+                 "sessions (meter@5005, or a protocol for all its ports), or a session folder")
+# The most sessions of a run that an error names.
+_SESSIONS_NAMED = 10
+
+
+def _run_and_session(text: str) -> tuple[str, str] | None:
+    """``("meter@5005", "20261124-145800")`` for RUN/SESSION as SIRR prints it (a backslash
+    too); None for any other text."""
+    from sirr.protocols.library import RECORDING_NAME
+
+    parts = text.replace("\\", "/").split("/")
+    if len(parts) == 2 and all(RECORDING_NAME.fullmatch(part) for part in parts):
+        return parts[0], parts[1]
+    return None
+
+
+def _no_such_session(text: str, run: str | None = None) -> str:
+    """The error of a session name that matches nothing: the forms, and the sessions of the run
+    when it exists."""
+    if run is None:
+        return f"not a session folder: {text}; {SESSION_FORMS}"
+    message = f"no session {text}: {SESSION_FORMS}"
+    folder = DataFolder(data_directory()).recordings / run
+    if not folder.is_dir():
+        return message
+    sessions = sorted((path.name for path in folder.iterdir() if is_session_directory(path)),
+                      key=lambda name: session_order(folder / name), reverse=True)
+    if not sessions:
+        return f"{message}; {run} has no session"
+    more = f" and {len(sessions) - _SESSIONS_NAMED} more" if len(sessions) > _SESSIONS_NAMED else ""
+    return f"{message}; the sessions of {run} (newest first): {', '.join(sessions[:_SESSIONS_NAMED])}{more}"
+
+
+def _session_argument(text: str, newest: bool = True) -> Path | str:
+    """The session ``text`` names, in each form a command takes a session: a session folder;
+    RUN/SESSION as SIRR prints it (``meter@5005/20261124-145800``) in the data folder's
+    recordings; or RUN alone (``meter@5005``, ``port-5005-unmatched``, or a protocol for all
+    its ports): its only session, else one chosen from a list in a terminal and the newest
+    elsewhere. ``newest`` False: RUN alone outside a terminal is refused (``sirr session
+    delete`` never takes the newest without a question). Or an error message."""
     path = Path(text)
     if path.is_dir():
         return path if is_session(path) else f"not a session folder: {path}"
+    named = _run_and_session(text)
+    if named is not None:
+        folder = DataFolder(data_directory()).recordings / named[0] / named[1]
+        return folder if is_session_directory(folder) else _no_such_session(text, named[0])
     if path.parent == Path(".") and path.suffix == "":
+        if not newest and not sys.stdin.isatty():
+            return (f"give the session to delete: its folder, or RUN/SESSION (meter@5005/20261124-145800); a "
+                    f"protocol's sessions are listed to choose from only in a terminal")
         return _choose_session(text)
-    return f"not a session folder: {path}"
+    return _no_such_session(text)
 
 
 def _silence_stdout() -> None:

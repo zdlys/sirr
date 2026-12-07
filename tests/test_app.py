@@ -541,6 +541,31 @@ def test_session_switch_splits_at_the_moment_of_the_switch(
     assert second_info["counters"]["errors"] == 0
 
 
+def test_never_decreases_starts_anew_in_a_new_session(prepared: DataFolder, write_rules: WriteRules) -> None:
+    # The first message of a session has no message before it: no "went back" from the
+    # last message of the session before, for a rule with or without a condition.
+    write_rules("[header.sequence]\nnever_decreases = true\n\n"
+                "[header.timestamp_ms #v2]\nwhen = header.version == 2\nnever_decreases = true\n")
+    app = MonitorApp.create(make_run(prepared))
+    app.start()
+    try:
+        first = app.writer.session_directory
+        _send(app, [build_message(sequence=100, timestamp_ms=1000)])
+        assert wait_until(lambda: app.state.snapshot().decoded_count == 1)
+        assert app.switch_session() == first
+        second = app.writer.session_directory
+        for count, (sequence, stamp) in enumerate([(5, 50), (4, 40)], start=1):  # one by one: in order
+            _send(app, [build_message(sequence=sequence, timestamp_ms=stamp)])
+            assert wait_until(lambda n=count: app.state.snapshot().decoded_count == n)
+    finally:
+        assert app.stop()
+    assert second is not None and second != first
+    assert [record["warnings"] for record in session_records(second)] == [
+        [], [{"field": "header.sequence", "message": "4: went back from 5"},
+             {"field": "header.timestamp_ms", "message": "40: went back from 50 (when header.version == 2)"}]]
+    assert json.loads((second / "session.json").read_text(encoding="utf-8"))["counters"]["warned"] == 1
+
+
 def test_a_new_session_copies_the_parser_that_decodes(prepared: DataFolder) -> None:
     # The protocol is updated while monitoring: decoding goes on with the parser loaded at
     # the start, so the next session must get that parser too, not the new files.

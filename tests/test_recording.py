@@ -346,6 +346,70 @@ class TestSession:
         assert again.stop(timeout=60)
         assert not again.session_removed and again.session_directory.exists()  # type: ignore[union-attr]
 
+    def test_a_run_folder_left_without_a_session_is_removed(self, tmp_path: Path) -> None:
+        """The run's only session was empty: its folder goes too, so that no run without a
+        recording is listed; a folder with anything else in it stays."""
+        run = tmp_path / "demo@5005"
+        writer = Recorder().writer(run, describe=lambda: {"counters": {"received": 0}})
+        writer.start()
+        assert writer.stop(timeout=60) and writer.session_removed and not run.exists()
+        assert list(tmp_path.iterdir()) == []
+        kept = Recorder().writer(run)
+        kept.start()
+        kept.note_event(DATAGRAMS_DROPPED, TIMESTAMP)
+        assert kept.stop(timeout=60)
+        empty = Recorder().writer(run, describe=lambda: {"counters": {"received": 0}})
+        empty.start()
+        assert empty.stop(timeout=60) and empty.session_removed
+        assert run.is_dir() and [path.name for path in run.iterdir() if path.name != ".lock"] == [
+            kept.session_directory.name]  # type: ignore[union-attr]
+        other = tmp_path / "meter@5006"
+        other.mkdir()
+        (other / "notes.txt").write_text("mine", encoding="utf-8")  # a file of the user
+        writer = Recorder().writer(other, describe=lambda: {"counters": {"received": 0}})
+        writer.start()
+        assert writer.stop(timeout=60) and writer.session_removed
+        assert sorted(path.name for path in other.iterdir()) == [".lock", "notes.txt"]
+
+    def test_a_run_folder_that_another_run_opens_meanwhile_stays(self, tmp_path: Path,
+                                                                 monkeypatch: pytest.MonkeyPatch) -> None:
+        """A run that starts while the folder is removed makes its lock file again: the folder
+        is not removed under it."""
+        run = tmp_path / "demo@5005"
+        writer = Recorder().writer(run, describe=lambda: {"counters": {"received": 0}})
+        writer.start()
+        unlink = Path.unlink
+
+        def and_another_run_starts(path: Path, missing_ok: bool = False) -> None:
+            unlink(path, missing_ok)
+            if path.name == ".lock":
+                path.touch()  # its lock file, made by the run that starts now
+
+        monkeypatch.setattr(Path, "unlink", and_another_run_starts)
+        assert writer.stop(timeout=60) and writer.session_removed
+        monkeypatch.undo()
+        assert run.is_dir() and [path.name for path in run.iterdir()] == [".lock"]
+
+    def test_a_writer_starts_when_its_run_folder_is_removed_at_that_moment(self, tmp_path: Path,
+                                                                          monkeypatch: pytest.MonkeyPatch) -> None:
+        from sirr.recording.session import ConfigDirectoryLock
+
+        run = tmp_path / "demo@5005"
+        acquire = ConfigDirectoryLock.acquire
+        calls: list[int] = []
+
+        def removed_once(self: ConfigDirectoryLock, holder: str) -> None:
+            calls.append(1)
+            if len(calls) == 1:
+                run.rmdir()  # the run that ended with an empty session removed it just now
+            acquire(self, holder)
+
+        monkeypatch.setattr(ConfigDirectoryLock, "acquire", removed_once)
+        writer = Recorder().writer(run)
+        writer.start()
+        writer.submit(_failed())
+        assert writer.stop(timeout=60) and len(calls) == 2 and writer.session_directory.exists()  # type: ignore[union-attr]
+
     def test_an_empty_session_ended_by_a_switch_is_removed(self, tmp_path: Path) -> None:
         from sirr.recording import SessionSwitch
 

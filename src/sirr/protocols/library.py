@@ -145,7 +145,9 @@ class DataFolder:
         return self.configs / f"{name}{CONFIG_SUFFIX}"
 
     def recorded_ports(self, protocol: str) -> list[int]:
-        """The ports the protocol was recorded on: the ``<p>@<port>`` folders of recordings/."""
+        """The ports the protocol was recorded on: the ``<p>@<port>`` folders of recordings/
+        that hold a session (a folder left empty by an earlier version is not one)."""
+        from sirr.recording.session import is_session_directory
         from sirr.run.runspec import split_run_name
 
         if not self.recordings.is_dir():
@@ -153,7 +155,8 @@ class DataFolder:
         ports = []
         for path in self.recordings.iterdir():
             split = split_run_name(path.name) if path.is_dir() else None
-            if split is not None and split[0] == protocol:
+            if split is not None and split[0] == protocol \
+                    and any(is_session_directory(entry) for entry in path.iterdir()):
                 ports.append(split[1])
         return sorted(ports)
 

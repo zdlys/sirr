@@ -605,7 +605,7 @@ async function showTreeCounts(tree, session, selection) {
   for (const line of tree.querySelectorAll("[data-path]")) {
     const count = counts.get(line.dataset.path);
     if (count === undefined) continue;
-    const badge = el("span", { class: `count${count ? "" : " none"}`, title: count ? `changed in ${count.toLocaleString("en-US")} messages of this session` : "never changes in this session",
+    const badge = el("span", { class: `count${count ? "" : " none"}`, title: count ? `changed in ${plural(count, "message")} of this session` : "never changes in this session",
       style: count ? `background: rgba(29, 155, 240, ${(0.16 + 0.5 * Math.min(1, Math.log10(count + 1) / 4)).toFixed(2)})` : "" },
       count ? `×${count.toLocaleString("en-US")}` : "—");
     line.append(badge);

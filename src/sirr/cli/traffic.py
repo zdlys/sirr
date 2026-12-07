@@ -539,8 +539,9 @@ def replay_main(argv: Sequence[str]) -> int:
         "parser and rules.",
         epilog=f"examples:\n  {PROG_NAME} replay alpha\n  {PROG_NAME} replay alpha@5005 --from 14:32 --until 14:35",
         formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("session", metavar="NAME", help="a protocol (its sessions are listed to "
-                        "choose from), protocol@port, or a session folder")
+    parser.add_argument("session", metavar="NAME", help="RUN/SESSION as SIRR prints it "
+                        "(meter@5005/20261124-145800), a protocol or protocol@port (its sessions are listed "
+                        "to choose from), or a session folder")
     parser.add_argument("--from", dest="start", metavar="WHEN",
                         help="first message: a time (14:32, 14:32:05) or a message number (#1200)")
     parser.add_argument("--until", dest="end", metavar="WHEN", help="last message, as --from")

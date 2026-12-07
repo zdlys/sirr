@@ -112,7 +112,7 @@ function updateTogetherStatus() {
   const sessions = `${shownLanes} of ${lanes} session${lanes === 1 ? "" : "s"} shown`;
   $("status-pos").textContent = together.chosen >= 0
     ? `${(together.chosen + 1).toLocaleString("en-US")} of ${merged.count.toLocaleString("en-US")} in time order · ${sessions}`
-    : `${merged.count.toLocaleString("en-US")} messages · ${sessions}`;
+    : `${plural(merged.count, "message")} · ${sessions}`;
 }
 
 function renderTogetherList() {

@@ -475,7 +475,7 @@ max = 400
 | --- | --- |
 | `expected` | allowed values, separated by commas: enum names or numbers, `true`/`false`, integers (decimal or `0x` hex), bytes as hex |
 | `min`, `max` | inclusive limits for numbers (enums use their number) |
-| `never_decreases = true` | the value must not be smaller than in the previous message (equal is fine): a timestamp or a counter that goes back gives a warning |
+| `never_decreases = true` | the value must not be smaller than in the previous message of the session (equal is fine): a timestamp or a counter that goes back gives a warning. The first message of a session is not compared, so a new session (`s`, `r`) never warns about the session before |
 
 `samples[*].value` means every element; `samples[2].value` only the third.
 
