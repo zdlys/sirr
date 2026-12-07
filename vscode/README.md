@@ -169,7 +169,7 @@ the trash (Move to trash…).
   again while live); `n` / `N` the next / the previous row with a warning, an error or an
   unmatched message; `g` goes to a time of day (`09:12:14`), `+5` / `-5` rows or `+10s` /
   `-10s` from the selected row; `s` (New session) and `r` (Reset) on every port a live Together view
-  shows (D-56: `r` asks once and names each port and its sessions; if one port cannot start its
+  shows (D-57: `r` asks once and names each port and its sessions; if one port cannot start its
   next session, nothing goes to the trash and a warning names that port); `?` the list of the keys. Each column shows its message's fields as a
   tree, as the session tab's message panel (⌄ / › on structures and arrays, the values on the
   right; the first level open). The tree has one fold state for all columns: a click on a node

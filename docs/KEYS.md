@@ -55,7 +55,7 @@ Not in the table:
   Go to box, find a field) are those of the box. VS Code's own keys (with Ctrl, Cmd or Alt)
   stay VS Code's; the session tab and Together use no key with Ctrl, Cmd or Alt, except `]`
   `[` typed with AltGr or Option on keyboard layouts that need it (many European layouts).
-- In a live Together tab, `s` and `r` act on every port that the tab shows (D-56): `r` asks
+- In a live Together tab, `s` and `r` act on every port that the tab shows (D-57): `r` asks
   once and names each port; if one port cannot start its next session, nothing goes to the trash.
 - In VS Code the actions of the session tab are also `SIRR:` commands in the Command Palette,
   where their keys can be changed (Keyboard Shortcuts).

@@ -511,7 +511,7 @@ function registerCommands(context, api, views, output, refresh, tools, rules, se
     return answer;
   }
 
-  /** D-56 (#5): s and r of a live Together tab act on every port it shows (`together.sessions`:
+  /** D-57 (#5): s and r of a live Together tab act on every port it shows (`together.sessions`:
       the tab's sessions, {path, count, running}). What can be checked is checked before a port
       changes: the server answers, which ports are recorded now (a port where nothing is recorded
       is left out and named), the question of r. Then every port starts its next session at once

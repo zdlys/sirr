@@ -172,7 +172,7 @@ class TogetherTabs {
         if (text) web.postMessage({ type: "goto", text });
         return;
       }
-      // D-56 (#5): s and r of a live tab, on every port it shows (commands.js switchTogether)
+      // D-57 (#5): s and r of a live tab, on every port it shows (commands.js switchTogether)
       if (m.type === "key" && (m.key === "s" || m.key === "r")) {
         if (!this.live.has(key)) { vscode.window.showInformationMessage("SIRR: this Together tab is not live. New session (s) and Reset (r) work in a live view."); return; }
         const together = { sessions: (Array.isArray(m.sessions) ? m.sessions : []).map(s => ({ path: String(s.path), count: Number(s.count), running: Boolean(s.running) })) };

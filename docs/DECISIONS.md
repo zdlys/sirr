@@ -1398,7 +1398,7 @@ This number was not assigned.
   freezes); a fixed space as high as the most warning lines seen.
 - **Open:** pinning fields on top of the panel.
 
-## D-56 New session and Reset in a live Together tab act on every port of the tab
+## D-57 New session and Reset in a live Together tab act on every port of the tab
 
 - **Status:** Accepted, done.
 - **Problem:** in a live Together tab `s` (New session) and `r` (Reset) did
@@ -1424,6 +1424,9 @@ This number was not assigned.
     A session that cannot go to the trash after every port switched (for
     example a file that another program holds open on Windows) stays where it
     is, and the warning names it.
+  - **What "not changed" means in fact:** nothing goes to the trash unless
+    every port switched. A port that did switch has begun its next session
+    and keeps its ended session (in Recordings): a switch cannot be undone.
   - `s` asks nothing (as in the session tab); a port that cannot switch is
     named in a warning, the other ports have their next session.
 - **Reason:** the selected row follows the latest message while the tab is

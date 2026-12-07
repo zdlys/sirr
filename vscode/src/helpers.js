@@ -1119,7 +1119,7 @@ function sessionSwitchText(answer, action) {
     : `Kept ${names} (${messages}). The next session started`;
 }
 
-/* D-56 (#5): s and r of a live Together tab act on every port the tab shows. */
+/* D-57 (#5): s and r of a live Together tab act on every port the tab shows. */
 
 /** The ports of a live Together tab for s and r, in the order of its sessions. `sessions`: the
     tab's sessions ({path, count, running}); `running`: the runs of /api/running. A port acts when

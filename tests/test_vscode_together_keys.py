@@ -1,4 +1,4 @@
-"""D-56 (#5): `s` (New session) and `r` (Reset) in a live Together tab act on every port the
+"""D-57 (#5): `s` (New session) and `r` (Reset) in a live Together tab act on every port the
 tab shows. The question of `r` names each port and its sessions; every port starts its next
 session first, and only when every port did, the ended sessions go to the trash. helpers.js's
 functions are pure and run in jsc; commands.js runs in jsc with a fake control API."""
