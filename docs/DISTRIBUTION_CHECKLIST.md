@@ -17,6 +17,13 @@ or the Kaitai compiler installed and, ideally, without network access.
    runtime (both checked against their publishers' SHA-256), and installs the
    program and its dependencies for that Python on Windows.
 3. The archive is about 70 MB; copy it to the target, for example on a USB drive.
+4. The MSI, on Windows: install the WiX Toolset v5 once
+   (`dotnet tool install --global wix --version 5.0.2` and
+   `wix extension add --global WixToolset.Util.wixext/5.0.2`), then
+   `python scripts/build_msi.py`. It makes `sirr-<version>-windows-x64.msi` next to the zip,
+   from the same package folder. The workflow "Windows installers" builds both and checks them
+   (`packaging/msi/check-installers.ps1`, which also runs by hand on a test computer: it
+   installs, replaces and removes SIRR); its run keeps both files for 7 days.
 
 ## Installing
 
@@ -41,6 +48,28 @@ or the Kaitai compiler installed and, ideally, without network access.
    - `sirr --self-test` passes again.
 3. A user name with a space or a non-ASCII letter (for example `É`) in its path:
    install and run `sirr --version`.
+
+## The MSI
+
+On the same kind of computer, with the user's normal rights (not as administrator):
+
+1. Double-click `sirr-<version>-windows-x64.msi`. Windows may warn that the publisher is
+   unknown (the MSI is not signed): note what it shows. No administrator prompt appears; a
+   progress bar does, then closes.
+   - Everything of "Installing" above is there: the program folder, the PATH entry, SIRR once
+     in "Installed apps" with the version, the Start menu folder, and the extension in VS Code.
+   - `%LOCALAPPDATA%\SIRR-setup-<version>` (the MSI's staging folder) is gone.
+   - In a **new** terminal opened from the Start menu: `sirr --version` works (if not, the
+     PATH did not reach Explorer: sign out and in, and report it).
+2. `install.cmd` of the zip over it: "Updating"; "Installed apps" still lists SIRR once.
+3. The MSI again over that: the same. Then Uninstall of SIRR in "Installed apps": everything
+   is gone, as with `install.cmd -Uninstall`.
+4. The MSI, then `msiexec /x sirr-<version>-windows-x64.msi`: everything is gone.
+5. With `sirr run demo --port 5000` running, double-click the MSI: it ends with an error, and
+   the run and the installation are unchanged. `msiexec /i ... /l*v msi.log`: `msi.log` names
+   the run near `WixQuietExec`.
+6. `msiexec /i sirr-<version>-windows-x64.msi /qn` in a terminal: no window, and the same
+   result as step 1.
 
 ## Using
 

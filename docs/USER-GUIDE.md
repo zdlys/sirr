@@ -82,6 +82,23 @@ leaves VS Code alone.
   program, its PATH entry, its Start menu folder and the SIRR extension from VS Code (not
   with `install.cmd -Uninstall -NoVSCode`), and waits for a key. The data folder stays.
 
+### On Windows, with the MSI installer
+
+Instead of the zip, you can use `sirr-<version>-windows-x64.msi`: double-click it. It
+installs the same program into the same folder, with the same steps (PATH, self-test, VS Code
+extension, "Installed apps", Start menu), and needs no administrator rights or network either.
+It shows only a progress bar; open **SIRR Command Prompt** in the Start menu afterwards. To
+install without any window: `msiexec /i sirr-<version>-windows-x64.msi /qn`.
+
+- The MSI asks nothing. If SIRR still runs (a run, send or replay, or VS Code with SIRR open),
+  it stops with an error and changes nothing: close VS Code, run `sirr stop --all`, and try
+  again. To see why an MSI failed: `msiexec /i sirr-<version>-windows-x64.msi /l*v msi.log`,
+  then look for `WixQuietExec` in `msi.log`; the installer's lines are there.
+- **Updating:** a newer MSI, or the zip's `install.cmd`: each one replaces what the other
+  installed. "Installed apps" lists SIRR once, whichever you used last.
+- **Removing:** Uninstall of SIRR in "Installed apps", as above.
+- Windows may warn that the publisher is unknown: the MSI is not signed.
+
 ### On a developer machine
 
 See the [README](../README.md#install): `pip install -e ".[dev]"` in a

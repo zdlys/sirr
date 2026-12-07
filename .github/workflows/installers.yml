@@ -1,0 +1,64 @@
+name: Windows installers
+
+# Builds the Windows user package (zip) and the MSI from it, then installs, replaces and
+# removes SIRR with both on a Windows runner (packaging/msi/check-installers.ps1). Only when
+# the installers or their build change, or by hand: building downloads Python, the Kaitai
+# Struct compiler and a Java runtime.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "packaging/**"
+      - "scripts/build_*.py"
+      - "tools/build_vsix.py"
+      - ".github/workflows/installers.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  installers:
+    name: Windows package and MSI
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Build the package
+        run: python scripts/build_user_bundle.py --output dist
+      # Pinned: WiX v7 and later need their maintenance fee EULA accepted first.
+      - name: WiX Toolset 5
+        shell: pwsh
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          $tools = Join-Path $env:USERPROFILE ".dotnet\tools"
+          $tools | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          & (Join-Path $tools "wix.exe") extension add --global WixToolset.Util.wixext/5.0.2
+          & (Join-Path $tools "wix.exe") --version
+      - name: Build the MSI
+        run: python scripts/build_msi.py --output dist
+      - name: Keep the installers (7 days)
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-installers
+          path: |
+            dist/*.zip
+            dist/*.msi
+          retention-days: 7
+      # Windows PowerShell 5.1, which users have.
+      - name: Install, replace and remove with both installers
+        shell: powershell
+        run: |
+          $package = (Get-ChildItem dist -Directory -Filter "sirr-*-windows-x64")[0].FullName
+          powershell -NoProfile -ExecutionPolicy Bypass -File packaging\msi\check-installers.ps1 `
+            -Package $package -Msi "$package.msi" -Logs "$env:RUNNER_TEMP\installer-logs"
+          exit $LASTEXITCODE
+      - name: Keep the msiexec logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: msiexec-logs
+          path: ${{ runner.temp }}/installer-logs
+          retention-days: 7
