@@ -39,7 +39,8 @@ function editDistance(a, b) {
   return d[a.length][b.length];
 }
 /** Where a problem of `sirr rules check` is in the text, and its fix: for "when: X: …" the
-    text X; for "(did you mean Y?)" the word most like Y in the rule's lines. */
+    text X; for "(did you mean Y?)" the word most like Y in the rule's lines; else the line
+    the check gives (a key's line, or the section's). */
 function locateProblem(lines, line, message) {
   const section = sectionAt(lines, line);
   const [from, to] = section ? sectionLines(lines, section.line) : [line, line + 1];
@@ -59,6 +60,10 @@ function locateProblem(lines, line, message) {
       const score = target ? (word === target ? 0 : Infinity) : close ? (word === close[1] ? Infinity : editDistance(word, close[1])) : Infinity;
       if (score < (best ? best.score : Infinity)) best = { line: i, start: m.index, end: m.index + word.length, word, score };
     }
+  }
+  if (!best && section && !close && line !== section.line && line < lines.length) {
+    const text = lines[line];  // a problem of one key: its line
+    return { line, start: text.length - text.trimStart().length, end: text.trimEnd().length, replacement: null };
   }
   if (!best && section && !close) return { line: section.line, start: 0, end: lines[section.line].length, replacement: null };
   if (!best) return { line, start: 0, end: (lines[line] || "").length, replacement: null };

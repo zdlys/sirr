@@ -334,7 +334,7 @@ if (typeof acquireVsCodeApi === "function") (function page() {
     if (gone.length) { changed = true; T.sessions = sessions.filter(s => !gone.includes(s)); T.sessions.forEach((s, k) => { s.k = k; }); }
     clearTimeout(watchdog);
     const atOnce = liveDone(L, no) || more;
-    if (!changed || more) { schedule(atOnce); return; }  // nothing new, or the rest of the index first
+    if (!changed || more) { schedule(atOnce, more); return; }  // nothing new, or the rest of the index first
     // Only what is new is merged; a session gone or begun again, or the first look, merges all.
     // A session whose oldest messages were removed loses them in one pass.
     timed(LT, "merge", () => {
@@ -352,10 +352,12 @@ if (typeof acquireVsCodeApi === "function") (function page() {
     timesEnd(LT);
     schedule(atOnce);
   }
-  function schedule(atOnce) {
+  /** The next look while a session is recorded, or at once the rest of an index that comes in
+      parts (`more`; also of sessions that have ended: liveAgain). */
+  function schedule(atOnce, more = false) {
     clearTimeout(timer);
     const running = T.sessions.some(s => s.running);
-    if (running) { if (atOnce) want(); else timer = setTimeout(want, Math.max(10, LIVE_MS - (performance.now() - lookStart))); }  // at least 10 Hz
+    if (liveAgain(running, more)) { if (atOnce) want(); else timer = setTimeout(want, Math.max(10, LIVE_MS - (performance.now() - lookStart))); }  // at least 10 Hz
     else if (T.live) { T.live = false; T.follow = false; render(false); vscode.postMessage({ type: "ended" }); }
   }
   function remerge() { T.merged = mergeByTime(T.sessions.map(s => s.hidden ? { count: 0, ts: [] } : s)); }

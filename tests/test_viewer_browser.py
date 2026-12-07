@@ -206,6 +206,18 @@ PAGE_STATE = """(() => {
 })()"""
 
 
+# Every page keeps what its Content-Security-Policy refused, for the check after each test
+# (in the tab's sessionStorage: a test may open several pages of one server).
+POLICY_WATCH = """document.addEventListener("securitypolicyviolation", e => {
+  try {
+    const seen = JSON.parse(sessionStorage.getItem("refused") || "[]");
+    seen.push(`${e.effectiveDirective} ${e.blockedURI}`);
+    sessionStorage.setItem("refused", JSON.stringify(seen));
+  } catch (error) { /* a page without storage */ }
+});"""
+REFUSED = "(() => { try { return JSON.parse(sessionStorage.getItem('refused') || '[]'); } catch (e) { return []; } })()"
+
+
 @pytest.fixture(scope="module")
 def page(tmp_path_factory: pytest.TempPathFactory) -> Iterator[DevTools]:
     """One headless browser for the module, its first page."""
@@ -243,6 +255,7 @@ def page(tmp_path_factory: pytest.TempPathFactory) -> Iterator[DevTools]:
         assert target is not None, f"{program} opened no page"
         devtools = DevTools(target["webSocketDebuggerUrl"])
         devtools.call("Page.enable")
+        devtools.call("Page.addScriptToEvaluateOnNewDocument", source=POLICY_WATCH)
         try:
             yield devtools
         finally:
@@ -253,6 +266,18 @@ def page(tmp_path_factory: pytest.TempPathFactory) -> Iterator[DevTools]:
             browser.wait(timeout=10)
         except subprocess.TimeoutExpired:
             browser.kill()
+
+
+@pytest.fixture(autouse=True)
+def _nothing_refused(request: pytest.FixtureRequest) -> Iterator[None]:
+    """The viewer's Content-Security-Policy refused nothing the page did in the test."""
+    yield
+    if "page" not in request.fixturenames:
+        return
+    page: DevTools = request.getfixturevalue("page")
+    refused = page.evaluate(REFUSED)
+    page.evaluate("(() => { try { sessionStorage.removeItem('refused'); } catch (e) {} })()")
+    assert refused == [], f"the page's Content-Security-Policy refused: {refused}"
 
 
 # The data the page shows ----------------------------------------------------------------
@@ -357,6 +382,68 @@ def test_the_monitor_screen(page: DevTools, served: tuple[ReportServer, Path]) -
     _check_layout(shown)
 
 
+def test_the_viewer_refuses_frames_eval_and_other_addresses(page: DevTools, served: tuple[ReportServer, Path]) -> None:
+    """The viewer's page (its Content-Security-Policy): no other page shows it in a frame, no
+    script made of text runs, and it asks no other address than its server."""
+    server, _ = served
+    page.open(server.url(), 1090, 760)
+    # In a script of the page, after the evaluation (DevTools allows eval while it evaluates).
+    page.evaluate("""(() => {
+      const script = document.createElement('script');
+      script.textContent = `setTimeout(() => {
+        try { window.made = eval('1 + 1'); } catch (e) { window.made = e.name; }
+        window.asked = fetch('http://192.0.2.1:9/').then(() => 'asked', () => 'refused');
+      });`;
+      document.body.append(script);
+    })()""")
+    assert page.wait_for("window.made") == "EvalError"
+    assert page.evaluate("window.asked") == "refused"
+    framed = page.evaluate(f"""new Promise(resolve => {{
+      const frame = document.createElement('iframe');
+      frame.src = {json.dumps(server.url())};
+      document.body.append(frame);
+      setTimeout(() => resolve(frame.contentDocument === null), 2000);
+    }})""")
+    assert framed is True  # not shown (frame-ancestors, X-Frame-Options): its document is an error page's
+    assert page.wait_for(f"{REFUSED}.length >= 2")
+    refused = page.evaluate(REFUSED)
+    page.evaluate("sessionStorage.removeItem('refused')")
+    assert {entry.split()[0] for entry in refused} == {"script-src", "connect-src"}, refused
+
+
+def test_stop_sending_on_the_monitor_screen_ends_the_send(page: DevTools, served: tuple[ReportServer, Path],
+                                                         monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stop sending of the Monitor screen: the page's POST (with its Origin) ends the send."""
+    from conftest import subprocess_env
+    from sirr.run.running import process_alive
+
+    monkeypatch.setenv("PYTHONPATH", subprocess_env()["PYTHONPATH"])  # the send imports this source tree
+    server, _ = served
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as receiver:
+        receiver.bind(("127.0.0.1", 0))
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{server.port}/api/send?token={server.token}", method="POST",
+            data=json.dumps({"protocol": "demo", "port": receiver.getsockname()[1], "rate": 2}).encode(),
+            headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(request, timeout=60) as response:
+            pid = json.loads(response.read())["pid"]
+        try:
+            page.open(server.url(), 1090, 760)
+            page.evaluate("document.getElementById('monitor-button').click()")
+            stop = "[...document.querySelectorAll('#send-lists button')].find(b => b.textContent === 'Stop sending')"
+            assert page.wait_for(f"!!{stop}"), page.page_state()
+            page.evaluate(f"{stop}.click()")
+            assert page.wait_for("document.getElementById('monitor-command').textContent === '' && "
+                                 "!document.getElementById('monitor-command').classList.contains('failed') && "
+                                 f"!{stop}")
+            assert wait_until(lambda: not process_alive(pid), timeout=60)
+        finally:
+            if process_alive(pid) and sys.platform == "win32":  # the test failed: its send must not go on
+                subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, check=False)
+            elif process_alive(pid):
+                os.kill(pid, 15)
+
+
 def test_a_running_session_is_shown_live(page: DevTools, prepared: DataFolder) -> None:
     """A run started as ``sirr run`` starts it (in this process): the page follows it."""
     app = MonitorApp.create(make_run(prepared, PLAIN_PROTOCOL, free_udp_port()))
@@ -398,6 +485,146 @@ def test_a_running_session_is_shown_live(page: DevTools, prepared: DataFolder) -
         watcher.close()
         group.stop()
 
+
+# An empty session (#8): nothing of the session shown before stays in the message panel.
+
+EMPTY = "No messages in this session."
+DETAIL = """(() => { const $ = id => document.getElementById(id);
+  return { title: $('detail-title').textContent, detail: $('detail').textContent, pos: $('status-pos').textContent,
+           moment: $('same-moment') !== null, payload: $('detail').querySelector('details.payload') !== null,
+           selected: document.querySelectorAll('#list-inner .row.selected').length, rows: state.rows ? state.rows.length : null,
+           info: $('info').textContent }; })()"""
+
+
+def _empty_writer(recordings: Path, name: str) -> tuple[SessionWriter, list[int], Path]:
+    """A session being written that has no message yet (no running file: not running)."""
+    written = [0]
+    writer = SessionWriter(recordings / name, 100_000, 1000, parser_module=Path(DEMO_PARSER_PATH),
+                           on_written=lambda path, count: written.__setitem__(0, written[0] + count))
+    writer.start()
+    assert wait_until(lambda: writer.session_directory is not None
+                      and (writer.session_directory / "session.json").is_file(), timeout=60)
+    assert writer.session_directory is not None
+    return writer, written, writer.session_directory
+
+
+def _open_message_20(page: DevTools, server: ReportServer, session: Path) -> None:
+    page.open(server.url(session), 1090, 760)
+    assert page.wait_for("state.rows && state.rows.length > 0")
+    page.evaluate("goTo('#20')")
+    assert page.wait_for("document.getElementById('detail-title').textContent === 'Message #20 of 40'"
+                         " && document.querySelector('#detail details.payload') !== null"), page.evaluate(DETAIL)
+
+
+def _check_empty(shown: dict[str, Any]) -> None:
+    assert shown["title"] == "Message" and shown["detail"] == EMPTY, shown
+    assert not shown["moment"] and not shown["payload"] and shown["selected"] == 0, shown
+    assert shown["pos"] == "no message shown · 0 in the list", shown
+
+
+@pytest.mark.parametrize("running", [True, False], ids=["running", "not-running"])
+def test_an_empty_session_shows_no_message_of_the_session_before(
+        page: DevTools, served: tuple[ReportServer, Path], prepared: DataFolder, running: bool) -> None:
+    """From message #20 of a session to a session with no message: a running one (a run just
+    started, from the Monitor or elsewhere) or one that is not running. The panel says the
+    session has no messages; the status bar shows no message; a field chosen says so too."""
+    server, session = served
+    recordings = prepared.root / "recordings"
+    name = f"{PLAIN_PROTOCOL}@6010"
+    if running:
+        writer, _ = _live_writer(recordings, name, prepared.root)
+        assert wait_until(lambda: writer.session_directory is not None
+                          and (writer.session_directory / "session.json").is_file(), timeout=60)
+        empty = writer.session_directory
+    else:
+        writer, _, empty = _empty_writer(recordings, name)
+    assert empty is not None
+    try:
+        _open_message_20(page, server, session)
+        page.evaluate(f"navigate({json.dumps(empty.relative_to(recordings).as_posix())})")
+        shown = page.wait_for(f"(s => s.info.includes('0 messages') && s.title === 'Message' && s)({DETAIL})") \
+            or page.evaluate(DETAIL)
+        assert ("running" in shown["info"]) == running, shown
+        _check_empty(shown)
+        page.evaluate("chooseField('header.sequence')")
+        assert page.wait_for("document.getElementById('chart-status').textContent === 'No messages in this session.'")
+        assert page.evaluate("document.getElementById('change-summary').textContent") == f"header.sequence{EMPTY}"
+    finally:
+        writer.stop(60)
+
+
+def test_a_session_with_every_message_filtered_out_says_no_messages(
+        page: DevTools, served: tuple[ReportServer, Path]) -> None:
+    """A session that has messages, all hidden by the list's filters: "No messages.", not the
+    text of an empty session."""
+    server, session = served
+    _open_message_20(page, server, session)
+    page.evaluate("for (const kind of ['warning', 'error', 'drop']) setKind(kind, false, true); showAnomaliesOnly(true)")
+    shown = page.wait_for(f"(s => s.rows === 0 && s)({DETAIL})") or page.evaluate(DETAIL)
+    assert shown["title"] == "Message" and shown["detail"] == "No messages.", shown
+    assert shown["pos"].startswith("no message shown · 0 in the list"), shown
+
+
+def test_an_empty_session_drops_a_message_still_read_for_the_session_before(
+        page: DevTools, served: tuple[ReportServer, Path], prepared: DataFolder) -> None:
+    """A message of the session before that is still being read when an empty session opens
+    is not shown in the empty session's panel when it comes."""
+    server, session = served
+    recordings = prepared.root / "recordings"
+    writer, _, empty = _empty_writer(recordings, f"{PLAIN_PROTOCOL}@6011")
+    try:
+        _open_message_20(page, server, session)
+        page.evaluate("""(() => { const f = window.fetch;  // the message's answer comes 1.5 s late
+          window.fetch = (url, options) => String(url).includes('api/message')
+            ? new Promise(done => setTimeout(done, 1500)).then(() => f(url, options)) : f(url, options); })()""")
+        page.evaluate(f"goTo('#21'); navigate({json.dumps(empty.relative_to(recordings).as_posix())})")
+        assert page.wait_for(f"(s => s.info.includes('0 messages') && s.title === 'Message')({DETAIL})")
+        time.sleep(2.5)  # the late answer has come
+        _check_empty(page.evaluate(DETAIL))
+    finally:
+        writer.stop(60)
+
+
+def test_a_live_session_that_starts_empty_selects_only_its_own_messages(
+        page: DevTools, served: tuple[ReportServer, Path], prepared: DataFolder, demo_decoder: KaitaiDecoder) -> None:
+    """A running session opened empty after message #20 of another session. Following: its
+    first message selects itself. Paused: messages come and none is selected (the row of the
+    message selected before is not marked); Follow then selects the newest."""
+    server, session = served
+    recordings = prepared.root / "recordings"
+    following, written_following = _live_writer(recordings, f"{PLAIN_PROTOCOL}@6012", prepared.root)
+    paused, written_paused = _live_writer(recordings, f"{PLAIN_PROTOCOL}@6013", prepared.root)
+    try:
+        for writer in (following, paused):
+            assert wait_until(lambda w=writer: w.session_directory is not None
+                              and (w.session_directory / "session.json").is_file(), timeout=60)
+        path = {w: w.session_directory.relative_to(recordings).as_posix() for w in (following, paused)}  # type: ignore[union-attr]
+
+        _open_message_20(page, server, session)
+        page.evaluate(f"navigate({json.dumps(path[following])})")
+        assert page.wait_for(f"(s => s.info.includes('0 messages') && s.title === 'Message')({DETAIL})")
+        _check_empty(page.evaluate(DETAIL))
+        _send_to(following, written_following, demo_decoder, 0, 1)
+        shown = page.wait_for(f"(s => s.title === 'Message #1 of 1' && s)({DETAIL})") or page.evaluate(DETAIL)
+        assert shown["title"] == "Message #1 of 1" and shown["selected"] == 1 and shown["pos"].startswith("#1 of 1"), shown
+
+        _open_message_20(page, server, session)
+        page.evaluate(f"navigate({json.dumps(path[paused])})")
+        assert page.wait_for(f"(s => s.info.includes('0 messages') && s.title === 'Message')({DETAIL})")
+        page.evaluate("document.getElementById('follow').click()")
+        assert page.evaluate("document.getElementById('follow').textContent") == "Paused"
+        _send_to(paused, written_paused, demo_decoder, 0, 30)
+        shown = page.wait_for(f"(s => s.rows === 30 && s)({DETAIL})") or page.evaluate(DETAIL)
+        assert shown["rows"] == 30 and shown["selected"] == 0, shown
+        assert shown["title"] == "Message" and shown["detail"] == EMPTY, shown
+        assert shown["pos"] == "no message shown · 30 in the list", shown
+        assert page.evaluate("document.getElementById('follow').textContent") == "Paused · 30 new"
+        page.evaluate("document.getElementById('follow').click()")
+        shown = page.wait_for(f"(s => s.title === 'Message #30 of 30' && s)({DETAIL})") or page.evaluate(DETAIL)
+        assert shown["title"] == "Message #30 of 30" and shown["selected"] == 1, shown
+    finally:
+        following.stop(60)
+        paused.stop(60)
 
 
 # answers with a limit, in the browser viewer and in the VS Code pages ---------

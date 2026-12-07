@@ -879,7 +879,7 @@ if (typeof acquireVsCodeApi === "function") (function page() {
       }
       renderError();
     } finally {
-      if (no === L.no) { clearTimeout(watchdog); schedule(liveDone(L, no) || atOnce); }
+      if (no === L.no) { clearTimeout(watchdog); schedule(liveDone(L, no) || atOnce, atOnce); }
       if (LT.cur) LT.cur = null;  // a look whose answer was not used
       lookTimesReport();
     }
@@ -902,7 +902,10 @@ if (typeof acquireVsCodeApi === "function") (function page() {
     takeIndex(S, a, index);
     if (summary.parts) S.parts = (summary.partsFrom || 0) + summary.parts.length;
     const dropsChanged = takeDrops(S, summary);
-    if (a.more) return;  // drawn when the last part comes
+    if (a.more) {  // drawn when the last part comes; the first load says how far it is
+      if (first) $("bar").innerHTML = `<span class="mut">${esc(loadingText(S.count, a.count))}</span>`;
+      return;
+    }
     const quiet = !first && !a.reset && !removed && !S.error && S.running && S.count === before && !dropsChanged;
     if (a.hits && !a.hits.error) { S.hits = a.hits.hits || []; S.hitsInfo = a.hits; S.hitsAt = Date.now(); S.hitsFor = S.count; }
     const store = S.ruleMsgs;
@@ -985,11 +988,13 @@ if (typeof acquireVsCodeApi === "function") (function page() {
     S.places = []; S.changes = null;  // Places and changes by the old numbers
     S.lit.clear(); S.litN = -1;
   }
-  /** The next look at a session that is being recorded; at its end, the tab is told once. */
-  function schedule(atOnce) {
+  /** The next look at a session that is being recorded, or at once the rest of an index that
+      comes in parts (`more`; also of a session that has ended: liveAgain); at its end, the tab
+      is told once. */
+  function schedule(atOnce, more = false) {
     clearTimeout(pollTimer);
     // From the start of this look, not its end: the looks keep their rate however long one takes.
-    if (S.running) {
+    if (liveAgain(S.running, more)) {
       if (atOnce) want();
       else pollTimer = setTimeout(() => { S.polls++; want(); }, Math.max(10, LIVE_MS - (performance.now() - lookStart)));
     } else if (S.live) { S.live = false; S.follow = false; render(false); postState(true); post({ type: "ended", ...stateOf() }); }
