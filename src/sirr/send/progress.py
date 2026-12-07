@@ -10,7 +10,10 @@ cannot be replaced, removed or opened for a moment (``PermissionError``): the wr
 again (at once for the last state of a line, at the next datagram otherwise) and the
 readers (``read_status``) try again a few times; a status file never stops a send. At
 the end it writes the file one last time (``ended``, ``exit``) and removes it. A file of a process that does not exist any more (a send that was killed) is
-stale: readers ignore it and remove it. Files, not pipes: the same on Windows, macOS
+stale: readers ignore it and remove it. ``pid_start`` is when the process started, as the
+operating system keeps it: a file whose pid another program got after the send ended is
+stale too, and the report server ends only a process whose start is the file's (a file of
+SIRR 1.0.7 or before has no ``pid_start``). Files, not pipes: the same on Windows, macOS
 and Linux, and a send started in a terminal is seen as one the report server started.
 
 A saved send (``sirr send --saved NAME``) is one process with one file. Its lines send at
@@ -39,7 +42,7 @@ from pathlib import Path
 from typing import Any
 
 from sirr.core.state import RATE_WINDOW_SECONDS
-from sirr.run.running import process_alive
+from sirr.run.running import process_alive, process_start
 
 SENDING_DIRECTORY = ".sending"
 WRITE_INTERVAL_SECONDS = 0.5  # at most two writes a second, besides the first and the last
@@ -121,6 +124,9 @@ class SendProgress:
         self.path = status_path(root, pid if pid is not None else os.getpid())
         self.pid = pid if pid is not None else os.getpid()
         self._parent = os.getppid()
+        # When this process started (``process_start``): a reader knows by it that the pid is
+        # still this send's, not that of a program that got the number after it ended.
+        self._start_mark = process_start(self.pid)
         self.command = command
         self.saved = saved
         self.extra = dict(extra or {})  # more keys of the file (a replay's kind, session, first, until)
@@ -203,6 +209,8 @@ class SendProgress:
             "left": sum(line.left() or 0 for line in lines) if count is not None else None,
             "last": _iso(self._last + self._offset) if self._last is not None else None,
             "ended": ended, "exit": exit_code, **self.extra}
+        if self._start_mark is not None:
+            state["pid_start"] = self._start_mark
         if self.saved is not None:
             state["saved"] = {"name": self.saved, "lines": [line.state_of() for line in lines]}
         return state
@@ -243,9 +251,10 @@ class SendProgress:
 def read_sends(root: Path, now: datetime | None = None) -> list[dict[str, Any]]:
     """The status files of the sends that run now, oldest first; stale files are removed.
 
-    A file is stale when its process does not exist any more, or when it says ``ended``
-    and is older than a few seconds (the process could not remove it, and its pid may
-    have been given to another process since).
+    A file is stale when its process does not exist any more, when its pid is another
+    process's now (``same_process``), or when it says ``ended`` and is older than a few
+    seconds (the process could not remove it, and its pid may have been given to another
+    process since).
     """
     folder = sending_folder(root)
     if not folder.is_dir():
@@ -260,7 +269,8 @@ def read_sends(root: Path, now: datetime | None = None) -> list[dict[str, Any]]:
             pid = -1
         if state is None or pid < 0:
             continue  # being written for the first time, removed just now, or not ours: left alone
-        if not process_alive(pid) or (state.get("ended") and _age(state, moment) > STALE_ENDED_SECONDS):
+        if not process_alive(pid) or same_process(state) is False \
+                or (state.get("ended") and _age(state, moment) > STALE_ENDED_SECONDS):
             try:
                 path.unlink(missing_ok=True)
                 path.with_name(f"{path.stem}.tmp").unlink(missing_ok=True)
@@ -269,6 +279,21 @@ def read_sends(root: Path, now: datetime | None = None) -> list[dict[str, Any]]:
             continue
         found.append(state)
     return sorted(found, key=lambda state: (str(state.get("started") or ""), state["pid"]))
+
+
+def same_process(state: dict[str, Any]) -> bool | None:
+    """Whether the process that has the pid of a status file now is the send that wrote it:
+    its start (``process_start``) is the one in the file (``pid_start``). None when that is
+    not known: a file of SIRR 1.0.7 or before has no ``pid_start``, or the start cannot be
+    read; False when the process ended, or its pid is another program's now."""
+    mark = state.get("pid_start")
+    if not isinstance(mark, str):
+        return None
+    try:
+        now = process_start(int(state["pid"]))
+    except (KeyError, TypeError, ValueError):
+        return False
+    return now == mark if now is not None or not process_alive(int(state["pid"])) else None
 
 
 def read_status(path: Path) -> dict[str, Any] | None:

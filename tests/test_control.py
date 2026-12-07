@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shlex
 import socket
@@ -237,6 +238,114 @@ def test_a_send_without_an_end_is_ended_by_its_pid(server: ReportServer) -> None
         assert answer["message"] == "asked the send to end"
         assert wait_until(lambda: not process_alive(sent["pid"]), timeout=60)
         assert wait_until(lambda: _get(server, "sends")["sends"] == [], timeout=60)
+
+
+def _sleeper() -> subprocess.Popen[bytes]:
+    """A process of this user that is not a send."""
+    return subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+
+
+def test_send_stop_ends_only_a_send_sirr_knows(server: ReportServer, prepared: DataFolder) -> None:
+    """A pid that is not a send or replay is refused, and its process lives: one with no status
+    file, one whose status file is left over from a send that ended (its pid is another
+    program's now), one whose status file cannot be checked (SIRR 1.0.7 or before)."""
+    from sirr.send.progress import status_path
+
+    other = _sleeper()
+    try:
+        assert _error(_post, server, "send-stop", {"pid": other.pid}) == \
+            (400, f"process {other.pid} is not a send or replay of SIRR: nothing was ended")
+        status_path(prepared.root, other.pid).parent.mkdir(exist_ok=True)
+        status_path(prepared.root, other.pid).write_text(json.dumps(
+            {"pid": other.pid, "pid_start": "1.000000", "command": "sirr send demo --port 9", "sent": 3}))
+        assert _post(server, "send-stop", {"pid": other.pid}) == {"pid": other.pid,
+                                                                 "message": "that send had ended already"}
+        assert _get(server, "sends")["sends"] == []  # and the left-over file is gone
+        assert not status_path(prepared.root, other.pid).exists()
+        status_path(prepared.root, other.pid).write_text(json.dumps(
+            {"pid": other.pid, "command": "sirr send demo --port 9", "sent": 3}))
+        code, text = _error(_post, server, "send-stop", {"pid": other.pid})
+        assert code == 400 and text.startswith(f"process {other.pid} cannot be checked as a send of SIRR")
+        time.sleep(0.5)
+        assert other.poll() is None  # nothing was signalled
+    finally:
+        other.kill()
+        other.wait()
+    assert _post(server, "send-stop", {"pid": other.pid})["message"] == "that send had ended already"
+
+
+def test_a_send_of_an_earlier_server_is_ended_by_its_status_file(server: ReportServer, prepared: DataFolder,
+                                                                 monkeypatch: pytest.MonkeyPatch) -> None:
+    """The VS Code extension starts the server again at Reload Window while its sends go on:
+    the new server knows them by their status files, and ends them."""
+    from conftest import send_status_file
+
+    monkeypatch.setenv("PYTHONPATH", subprocess_env()["PYTHONPATH"])  # the send writes the file of this source tree
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as receiver:
+        receiver.bind(("127.0.0.1", 0))
+        sent = _post(server, "send", {"protocol": "demo", "port": receiver.getsockname()[1], "rate": 2})
+        # The send's own pid: in a Windows virtual environment the spawned pid is a launcher's.
+        pid = int(send_status_file(prepared.root, sent["pid"]).stem)
+        try:
+            monkeypatch.setattr(control, "_SENDS", {})  # the server of this send is gone
+            assert wait_until(lambda: [(s["pid"], s["started_here"]) for s in _get(server, "sends")["sends"]]
+                              == [(pid, False)], timeout=60)
+            assert _post(server, "send-stop", {"pid": pid}) == {"pid": pid, "message": "asked the send to end"}
+            assert wait_until(lambda: not process_alive(pid), timeout=60)
+            assert wait_until(lambda: _get(server, "sends")["sends"] == [], timeout=60)
+        finally:
+            if process_alive(pid) and sys.platform == "win32":  # the test failed: its send must not go on
+                subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, check=False)
+            elif process_alive(pid):
+                os.kill(pid, 15)
+
+
+def _ask(server: ReportServer, path: str, headers: dict[str, str], body: bytes | None = None) -> tuple[int, str]:
+    request = urllib.request.Request(f"http://127.0.0.1:{server.port}{path}", data=body, headers=headers,
+                                     method="POST" if body is not None else "GET")
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return response.status, response.read().decode("utf-8")
+    except urllib.error.HTTPError as error:
+        return error.code, error.read().decode("utf-8")
+
+
+def test_requests_name_this_computer_and_changes_come_from_its_own_page(server: ReportServer) -> None:
+    """A request to another name (a page whose address leads to 127.0.0.1) is refused; a change
+    (POST) from a page of another address is refused, whatever its Content-Type; the server's
+    own page, and programs (no Origin), pass."""
+    own = f"127.0.0.1:{server.port}"
+    token = f"?token={server.token}"
+    add = json.dumps({"name": "lab", "args": ["demo", "--port", "5005"]}).encode()
+    for host in ("evil.example", f"evil.example:{server.port}", f"127.0.0.1.evil.example:{server.port}", "0.0.0.0"):
+        assert _ask(server, f"/{token}", {"Host": host}) == (403, "forbidden: open the address sirr report printed")
+        assert _ask(server, f"/api/protocols{token}", {"Host": host})[0] == 403
+        assert _ask(server, f"/api/saved-add{token}", {"Host": host, "Content-Type": "application/json"}, add)[0] == 403
+    for host in (own, f"localhost:{server.port}", "LOCALHOST", "localhost:8080"):  # any port: a forwarded one too
+        assert _ask(server, f"/api/saved{token}", {"Host": host}) == (200, '{"saved":[]}')
+    with socket.create_connection(("127.0.0.1", server.port), timeout=30) as connection:  # no Host at all
+        connection.sendall(f"GET /api/saved{token} HTTP/1.0\r\n\r\n".encode())
+        assert connection.makefile("rb").readline().split()[1] == b"403"
+
+    refused = (403, "forbidden: only the page of this server may change anything here")
+    for origin in ("http://evil.example", "null", f"http://127.0.0.1:{server.port + 1}", f"https://{own}",
+                   f"http://localhost:{server.port}"):
+        assert _ask(server, f"/api/saved-add{token}", {"Origin": origin, "Content-Type": "application/json"},
+                    add) == refused
+        assert _ask(server, f"/api/saved-add{token}", {"Origin": origin, "Content-Type": "text/plain"}, add) == refused
+    assert _get(server, "saved") == {"saved": []}  # nothing was changed
+    assert _ask(server, f"/api/saved{token}", {"Origin": "http://evil.example"})[0] == 200  # a page cannot read it (no CORS)
+    assert _ask(server, f"/api/saved-add{token}", {"Origin": f"http://{own}", "Content-Type": "application/json"},
+                add)[0] == 200
+    assert _ask(server, f"/api/saved-remove{token}", {"Content-Type": "application/json"},
+                json.dumps({"name": "lab"}).encode())[0] == 200
+
+
+def test_the_viewer_may_not_be_shown_in_another_page(server: ReportServer) -> None:
+    with urllib.request.urlopen(server.url(), timeout=30) as response:
+        assert response.headers["X-Frame-Options"] == "DENY"
+        policy = response.headers["Content-Security-Policy"]
+    assert "frame-ancestors 'none'" in policy and "connect-src 'self'" in policy and "'unsafe-eval'" not in policy
 
 
 def test_a_replay_is_listed_and_stopped_as_a_send(server: ReportServer, prepared: DataFolder,

@@ -1427,6 +1427,49 @@ This number was not assigned.
 - **Not decided here:** the installer's question after an update, and a mark
   of the layout version in the data folder.
 
+## D-57 New session and Reset in a live Together tab act on every port of the tab
+
+- **Status:** Accepted, done.
+- **Problem:** in a live Together tab `s` (New session) and `r` (Reset) did
+  nothing (#5). A Together tab can show several ports (Together (live) of a
+  saved run, or `sirr.liveTabs` = `together`): should the keys act on every
+  port of the tab, or on the port of the selected row?
+- **Decision:** they act on every port that the tab shows, and in each port on
+  every session of it (as in the session tab: each protocol and the unmatched
+  session). The tab shows the ports as one stream, so the keys act on the
+  whole stream; the sessions of the tab still cover the same time afterwards,
+  as after `s` and `r` of a terminal that monitors several ports.
+  - A port of the tab where nothing is recorded now is left out; the question
+    and the status bar name it.
+  - The question of `r` names each port and its sessions (with their message
+    counts) and what else ends with them, before anything moves to the trash.
+  - **If one port cannot be reset, the others are not changed either.** First
+    every port starts its next session (`sirr session save --port N`, all at
+    once); only when every port did, the ended sessions go to the trash (`sirr
+    session delete`, one by one). A port that cannot start its next session
+    stops the reset: nothing goes to the trash, and a warning names the port
+    and the reason. The ports that did switch keep their ended session (it is
+    in Recordings) and record the next one: a switch cannot be taken back.
+    A session that cannot go to the trash after every port switched (for
+    example a file that another program holds open on Windows) stays where it
+    is, and the warning names it.
+  - **What "not changed" means in fact:** nothing goes to the trash unless
+    every port switched. A port that did switch has begun its next session
+    and keeps its ended session (in Recordings): a switch cannot be undone.
+  - `s` asks nothing (as in the session tab); a port that cannot switch is
+    named in a warning, the other ports have their next session.
+- **Reason:** the selected row follows the latest message while the tab is
+  live, so "the port of the selected row" would change with every message:
+  `s`, which asks nothing, would end the session of whichever port sent
+  last. A port of a Together tab with one port acts as before.
+- **Not chosen:** the port of the selected row; one `sirr session reset` per
+  port (a port that fails after another was reset would leave that one in the
+  trash); a switch of all ports at the same moment in the process (a change
+  of the request between the server and the process; the ports of a tab can
+  also be in different processes).
+- **Open:** the "…" menu of the tab (New session, Reset…) and the Command
+  Palette for a Together tab; today only the keys.
+
 ---
 
 # Open questions

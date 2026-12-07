@@ -173,6 +173,70 @@ def _windows_process_alive(pid: int) -> bool:
         kernel32.CloseHandle(handle)
 
 
+def process_start(pid: int) -> str | None:
+    """When the process ``pid`` started, as the operating system keeps it (a text to compare,
+    not a time to show); None when there is no such process or it cannot be read.
+
+    A pid is given to another process after its process ended: two marks of the same pid that
+    are equal name the same process. The mark is read the same way by the process itself and by
+    any later reader, so no clock is converted: Linux, ``starttime`` of ``/proc/PID/stat``;
+    macOS, ``p_starttime`` of the process's ``kinfo_proc``; Windows, its creation time."""
+    if pid <= 0:
+        return None
+    try:
+        if sys.platform == "win32":
+            return _windows_process_start(pid)
+        if sys.platform == "darwin":
+            return _macos_process_start(pid)
+        if sys.platform.startswith("linux"):
+            text = Path(f"/proc/{pid}/stat").read_text(encoding="ascii", errors="replace")
+            # After the name in parentheses (which may hold spaces): field 3 on; starttime is field 22.
+            return text[text.rindex(")") + 2:].split()[19]
+    except (OSError, ValueError, IndexError):
+        return None
+    return None
+
+
+def _macos_process_start(pid: int) -> str | None:
+    import ctypes
+    import struct
+
+    libc = ctypes.CDLL(None, use_errno=True)
+    mib = (ctypes.c_int * 4)(1, 14, 1, pid)  # CTL_KERN, KERN_PROC, KERN_PROC_PID
+    buffer = ctypes.create_string_buffer(1024)  # a struct kinfo_proc (648 bytes)
+    size = ctypes.c_size_t(len(buffer))
+    if libc.sysctl(mib, 4, buffer, ctypes.byref(size), None, ctypes.c_size_t(0)) != 0 or size.value < 16:
+        return None  # no such process: the call succeeds with nothing in it
+    # kp_proc.p_un.__p_starttime, a struct timeval, is the first member.
+    seconds, microseconds = struct.unpack_from("qi", buffer.raw, 0)
+    return f"{seconds}.{microseconds:06d}"
+
+
+def _windows_process_start(pid: int) -> str | None:
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    kernel32.GetProcessTimes.argtypes = (wintypes.HANDLE, *[ctypes.POINTER(ctypes.c_ulonglong)] * 4)
+    kernel32.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return None
+    try:
+        code = wintypes.DWORD()
+        if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)) or code.value != 259:  # STILL_ACTIVE
+            return None
+        times = [ctypes.c_ulonglong() for _ in range(4)]  # creation, exit, kernel, user
+        if not kernel32.GetProcessTimes(handle, *[ctypes.byref(moment) for moment in times]):
+            return None
+        return str(times[0].value)
+    finally:
+        kernel32.CloseHandle(handle)
+
+
 def prune(data: DataFolder) -> tuple[list[RunningRun], list[RunningRun]]:
     """The running files of live processes, and those of dead ones (removed here)."""
     alive, dead = [], []

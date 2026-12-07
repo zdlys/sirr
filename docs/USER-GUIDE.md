@@ -516,8 +516,10 @@ With the environment variable `VISUAL` or `EDITOR` set (for example
 closes, and if something is wrong you are offered to open it again.
 
 You can also edit the file with any editor and check it afterwards with
-`sirr rules check alpha`. Rules take effect the next time you start
-`sirr run`.
+`sirr rules check alpha`. The check lists every problem of the file at once,
+each on the line of the key it is about. Rules take effect the next time you
+start `sirr run`; a rules file with a problem stops `sirr run` and `sirr send`
+with its first problem, and `sirr rules check alpha` lists them all.
 
 ---
 

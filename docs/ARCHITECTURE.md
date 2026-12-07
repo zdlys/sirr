@@ -166,7 +166,11 @@ commands, `selftest`), `demo` (the packaged demo protocol).
 ### ReportServer (`sirr report`)
 - Serves the viewer and answers its questions (listings, message index,
   decoded messages, field list, charts and changes) on 127.0.0.1 only, with a
-  random token per run.
+  random token per run. A request must name 127.0.0.1 or localhost as its host (any
+  port); a POST with an `Origin` header must come from the server's own page
+  (`http://` and the request's host). The viewer's page has `X-Frame-Options: DENY` and a
+  `Content-Security-Policy` (its scripts and styles in the page, requests only to its
+  server, no frames around it). A refusal is 403.
 - `ranges.py`: `/api/field-ranges?path=…&n=N`, for the hover of VS Code's
   Bytes view: `{n, available, ranges: [{path, start, end}], more}`, the bytes of the payload
   (`end` not included) that each structure, array, item and leaf holds, with the session
@@ -259,7 +263,7 @@ commands, `selftest`), `demo` (the packaged demo protocol).
   rule's messages, from one refresh of its `LiveSession` (or one `SessionReader` for a
   session not recorded now). One line of JSON, a newline, then the index columns of each
   session. At most 100,000 messages of index in one answer (`more`: the client asks again
-  from `to`). The answer, and `/api/session`, name the first data file (`first`); when it
+  from `to` at once, also for a session that has ended). The answer, and `/api/session`, name the first data file (`first`); when it
   is not the client's, the oldest data files were removed and every message has a new
   number: the answer says `reset` and starts at 0. When the LiveSession saw
   the removed data files whole, the answer says `removed` (how many messages) instead: the
@@ -485,7 +489,7 @@ The presentation layers are the terminal monitor, the browser viewer of
 KaitaiDecoder.
 
 **Send status files (D-40).** While it sends, each `sirr send` process keeps
-`<data folder>/.sending/<pid>.json`: pid, parent, command, started, updated, host, port, sent,
+`<data folder>/.sending/<pid>.json`: pid, parent, pid_start, command, started, updated, host, port, sent,
 rate (the last 2 s, as the terminal monitor computes it), count and left (`null` without
 `--count`), last (the time of the last datagram), ended and exit, and for `--saved` each line. The process writes a temporary file and replaces the status file with it, at most
 twice a second and only when datagrams go out; at the end it writes `ended`/`exit` and removes
@@ -493,6 +497,13 @@ the file. Readers (`sirr.send.progress.read_sends`) remove the files of processe
 exist any more and files that say `ended` and are older than 5 s. `/api/sends` merges these files
 into the sends the server spawned (by pid, or by parent pid for a Windows launcher) and also lists
 the sends started in a terminal (`started_here: false`). SIGTERM ends a send as Ctrl+C does.
+`pid_start` is when the process started, as the operating system keeps it (Linux: `starttime`
+of `/proc/PID/stat`; macOS: the process's `p_starttime`; Windows: its creation time;
+`sirr.run.running.process_start`). A file whose pid has another start now is stale: its send
+ended and another program got the pid. `/api/send-stop` ends only a send the server spawned
+(it holds the process) or a send whose status file's `pid_start` is the start of the process
+with that pid now; any other pid is refused (400) and nothing is signalled. A send of SIRR
+1.0.7 or before has no `pid_start` and is ended where it runs.
 
 **A saved send sends all its lines at the same time (D-41).** `sirr send --saved NAME`
 is one process: each line sends in its own thread (`send_messages` with a `stop` event; its wait is
