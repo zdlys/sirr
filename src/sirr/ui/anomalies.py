@@ -14,7 +14,6 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
 
 from rich.console import Console, Group, RenderableType
 from rich.live import Live
@@ -23,7 +22,7 @@ from rich.text import Text
 
 from sirr.core import FieldChangeTracker, FieldPath, RulesError
 from sirr.core.rules import parse_path
-from sirr.decoding import EnumValue, FieldValue, NormalizedStruct
+from sirr.decoding import NormalizedStruct
 from sirr.recording import (
     DATAGRAMS_DROPPED,
     Anomaly,
@@ -49,35 +48,6 @@ _FRAME_LINES = 3
 KeySource = Callable[[], AbstractContextManager["queue.Queue[Key]"]]
 # Opens the recording viewer for a session; returns lines telling what happened.
 ViewerOpener = Callable[[Path], list[str]]
-
-
-def message_from_record(record: dict[str, Any]) -> NormalizedStruct | None:
-    """The fields of a recorded message (or those read before decoding stopped) as a tree."""
-    fields = record.get("fields", record.get("partial_fields"))
-    if not isinstance(fields, dict):
-        return None
-    return _struct(str(record.get("root_type") or ""), fields)
-
-
-def _struct(type_name: str, fields: dict[str, Any]) -> NormalizedStruct:
-    raw = fields.get("_raw")
-    try:
-        raw_bytes = bytes.fromhex(raw) if isinstance(raw, str) else None
-    except ValueError:
-        raw_bytes = None
-    values = {name: _value(value) for name, value in fields.items() if not name.startswith("_")}
-    return NormalizedStruct(type_name, values, raw=raw_bytes)
-
-
-def _value(value: Any) -> FieldValue:
-    if isinstance(value, dict):
-        if (set(value) == {"name", "value"} and isinstance(value["name"], str)
-                and isinstance(value["value"], int) and not isinstance(value["value"], bool)):
-            return EnumValue(value["name"], value["value"])
-        return _struct("", value)
-    if isinstance(value, list):
-        return [_value(item) for item in value]
-    return value  # type: ignore[no-any-return]
 
 
 @dataclass(slots=True)
@@ -158,11 +128,11 @@ class AnomalyView:
             entry = self.reader.entry(number)
             title.append(f"   {entry.file_number:04d}.raw bytes {entry.offset}-{entry.end}",
                          style="dim")
-            record = self.reader.record(number)
+            # The fields as the live view has them, so that they are shown the same way.
+            record, message = self.reader.record_and_message(number)
         except RecordUnavailable as exc:
             return _Detail([title, Text(f"Data no longer available: {exc}", style="red")])
         lines = [title]
-        message = message_from_record(record)
         warnings: dict[FieldPath, str] = {}
         if anomaly.kind == ERROR:
             error = record.get("error") or {}
@@ -203,7 +173,7 @@ class AnomalyView:
             try:
                 if not self.reader.entry(candidate).status.decoded:
                     continue
-                return message_from_record(self.reader.record(candidate))
+                return self.reader.record_and_message(candidate)[1]
             except RecordUnavailable:
                 return None
         return None

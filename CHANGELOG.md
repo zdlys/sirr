@@ -2,6 +2,11 @@
 
 ## Not released yet
 
+- **Terminal, anomaly view (`a`, `sirr review`):** a message looked different there than in the
+  live view: a bytes field such as `magic` was `'444d'` instead of `44 4d`, and structures had no
+  type name (`Header`, `Sample`, `StatusFlags`). The anomaly view now shows the message as the live
+  view does: each value in the same format, each structure with its type name.
+
 - **`never_decreases` in a new session:** the first message of a session started during a run
   (`s`, `r`, `sirr session save` or `reset`, the keys of VS Code) was compared with the last
   message of the session before, and got a warning such as `went back from 1073904739` for a
