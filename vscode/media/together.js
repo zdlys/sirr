@@ -608,6 +608,10 @@ if (typeof acquireVsCodeApi === "function") (function page() {
     }
     else if (k === "e") { event.preventDefault(); foldAll(T.fold, true); columnsNow(); }  // E and c, as in the session tab
     else if (k === "c") { event.preventDefault(); foldAll(T.fold, false); columnsNow(); }
+    else if (k === "s" || k === "r") {  // New session and Reset, on every port of the tab (D-56): the extension asks and acts
+      event.preventDefault();
+      vscode.postMessage({ type: "key", key: k, sessions: T.sessions.map(s => ({ path: s.path, count: s.count, running: s.running })) });
+    }
     else if (k === "?") { event.preventDefault(); keysToggle("together"); }  // the keys guide
   });
   vscode.postMessage({ type: "ready" });

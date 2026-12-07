@@ -114,7 +114,7 @@ def test_the_extraction_finds_the_keys() -> None:
     # A guard for the extraction itself: a few keys each tool is known to have.
     assert {"n", ".", ",", "a", "Tab", "Space", "Enter", "PgUp", "1", "9", "q"} <= terminal()
     assert {"]", "[", "←", "→", "Backspace", "F8", "n", "g", "p", "Esc"} <= session_tab()
-    assert {"↑", "↓", "PgUp", "PgDn", "Home", "End", "n", "g", "e", "c", "p", "?"} == together_tab()  # e c p; the keys guide ?
+    assert {"↑", "↓", "PgUp", "PgDn", "Home", "End", "n", "g", "e", "c", "p", "?", "s", "r"} == together_tab()  # e c p; ?; s r (D-56)
     assert {"?", "/", "m", "t", "n", "a", "Esc", "PgUp"} <= browser_viewer()
     assert "INPUT" not in session_tab() and "SELECT" not in browser_viewer()
 
@@ -141,6 +141,6 @@ def test_the_keys_of_the_anomalies_and_changes() -> None:
     assert all(by_key["n"].values())  # n and N: the anomalies, in every tool
     assert by_key["."]["Terminal monitor"] and not by_key["."]["VS Code session tab"]
     assert by_key["r"] == {"Terminal monitor": True, "VS Code session tab": True,
-                           "VS Code Together": False, "Browser viewer": False}
+                           "VS Code Together": True, "Browser viewer": False}  # Together: every port of the tab (D-56)
     assert by_key["PgUp"]["VS Code Together"] and by_key["g"]["VS Code Together"]
     assert rows  # the table is not empty

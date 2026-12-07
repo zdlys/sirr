@@ -1,5 +1,14 @@
 # Changelog
 
+## Not released yet
+
+- **VS Code, live Together tab:** `r` (Reset) and `s` (New session) did nothing. They now act on
+  every port that the tab shows (D-56, #5). `s` keeps the sessions and starts the next ones. `r`
+  first asks in one question that names each port and its sessions; then every port starts its
+  next session, and only when every port did, the ended sessions go to the trash. If one port
+  cannot start its next session, nothing goes to the trash and a warning names that port. A port
+  of the tab where nothing is recorded now is left out and named.
+
 ## 1.0.7
 
 - **License:** SIRR is licensed under the GNU General Public License, version 3 or later

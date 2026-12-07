@@ -1119,6 +1119,72 @@ function sessionSwitchText(answer, action) {
     : `Kept ${names} (${messages}). The next session started`;
 }
 
+/* D-56 (#5): s and r of a live Together tab act on every port the tab shows. */
+
+/** The ports of a live Together tab for s and r, in the order of its sessions. `sessions`: the
+    tab's sessions ({path, count, running}); `running`: the runs of /api/running. A port acts when
+    a session of the tab on it is recorded now and something listens on it: {port, sessions (the
+    tab's), runs (every run on the port: a switch ends them all)}. `stopped`: the ports of the tab
+    where nothing is recorded now; their sessions stay as they are. Pure. */
+function togetherPorts(sessions, running) {
+  const order = [], byPort = new Map();
+  for (const s of sessions || []) {
+    const port = portOfRun(String(s && s.path).split("/")[0]);
+    if (port === null) continue;
+    if (!byPort.has(port)) { byPort.set(port, []); order.push(port); }
+    byPort.get(port).push(s);
+  }
+  const runsOn = port => (running || []).filter(r => Number(r.port) === port).map(r => String(r.name));
+  const live = port => byPort.get(port).some(s => s.running) && runsOn(port).length > 0;
+  return { ports: order.filter(live).map(port => ({ port, sessions: byPort.get(port).filter(s => s.running), runs: runsOn(port) })),
+           stopped: order.filter(port => !live(port)) };
+}
+
+/** The question of r in a live Together tab (`plan` of togetherPorts): each port with its sessions
+    and the other runs that end with them, the ports left out, what runs. Pure. */
+function togetherResetQuestion(plan) {
+  const count = n => Number.isFinite(n) ? ` (${n.toLocaleString("en-US")} ${n === 1 ? "message" : "messages"})` : "";
+  const lines = plan.ports.map(p => {
+    const shown = new Set(p.sessions.map(s => String(s.path).split("/")[0]));
+    const others = p.runs.filter(name => !shown.has(name) && !BARE_RUN.test(name));
+    const also = [...others, ...(p.runs.some(name => BARE_RUN.test(name) && !shown.has(name)) ? ["its unmatched session"] : [])];
+    return `udp/${p.port}: ${p.sessions.map(s => `${s.path}${count(s.count)}`).join(", ")}${also.length ? `; also ${andList(also)}` : ""}`;
+  });
+  const stopped = plan.stopped.length ? `\n${andList(plan.stopped.map(port => `udp/${port}`))}: nothing is recorded now; ${plan.stopped.length === 1 ? "its session stays" : "their sessions stay"}.` : "";
+  const ports = andList(plan.ports.map(p => `udp/${p.port}`));
+  return { message: `Discard the sessions of ${ports}?`,
+           detail: `${lines.join("\n")}${stopped}\n\nThey go to the trash (the data folder's .trash) and the next sessions start. Reception goes on. ` +
+             `First every port starts its next session; only when every port did, the ended sessions go to the trash. If one port cannot, nothing goes to the trash.` +
+             `\n\nruns: ${plan.ports.map(p => `sirr session save --port ${p.port}`).join("; ")}; then sirr session delete RUN/SESSION --yes for each ended session`,
+           button: "Move to trash" };
+}
+
+/** Whether every port started its next session (`results`: {port, answer} or {port, error}). Pure. */
+function togetherSwitched(results) {
+  return (results || []).every(r => r.answer && r.answer.ok !== false && !(r.answer.runs || []).some(row => row && row.problem));
+}
+
+/** What s or r of a live Together tab did, for the status bar (and a warning when not `ok`).
+    `plan`: togetherPorts; `results`: each port's answer of /api/session-save or its error;
+    `kept`: after r, the ended sessions that could not go to the trash ({path, error}). Pure. */
+function togetherSwitchText(action, plan, results, kept = []) {
+  const failed = results.filter(r => !togetherSwitched([r]));
+  const switched = results.filter(r => togetherSwitched([r]));
+  const reason = r => r.error || ((r.answer && r.answer.runs) || []).filter(row => row && row.problem).map(row => row.problem).join("; ") || "no answer";
+  const left = plan.stopped.length ? `. ${andList(plan.stopped.map(port => `udp/${port}`))}: nothing is recorded now; left as ${plan.stopped.length === 1 ? "it is" : "they are"}` : "";
+  const ports = list => andList(list.map(r => `udp/${r.port}`));
+  if (failed.length) {
+    const why = failed.map(r => `udp/${r.port} could not start its next session: ${reason(r)}`).join("; ");
+    const others = switched.length ? `; ${ports(switched)} started ${switched.length === 1 ? "its" : "their"} next session and kept the ended one` : "";
+    return { ok: false, text: action === "reset" ? `Reset stopped: ${why}. Nothing was moved to the trash${others}${left}` : `${why}${switched.length ? `; ${ports(switched)}: the next session started` : ""}${left}` };
+  }
+  const runs = results.flatMap(r => (r.answer && r.answer.runs) || []);
+  const moved = runs.filter(row => !kept.some(k => k.path === row.ended));
+  const done = `${ports(results)}: ${kept.length && !moved.some(row => row.ended && !row.removed) ? "The next session started" : sessionSwitchText({ runs: moved }, action)}`;
+  if (!kept.length) return { ok: true, text: `${done}${left}` };
+  return { ok: false, text: `${done}. Not moved to the trash (kept): ${kept.map(k => `${k.path}: ${k.error}`).join("; ")}${left}` };
+}
+
 /** The rows of the Rule hits view in SIRR Details: for the active session tab (`state`: its last
     "hits" message: hits most first, info {rules, more, other}, rule: the rule that filters the
     tab, noRules) every rule with its count, in the texts and order of the list the tab had; the
@@ -1180,7 +1246,8 @@ function replayLabel(send, now = new Date()) {
   return `replay ${what}${range}${to}`;
 }
 
-Object.assign(module.exports, { resetQuestion, sessionMoves, sessionSwitchText, stopNothingText, addedText, replayLabel, ruleHitsRows });
+Object.assign(module.exports, { resetQuestion, sessionMoves, sessionSwitchText, togetherPorts, togetherResetQuestion, togetherSwitched,
+                                togetherSwitchText, stopNothingText, addedText, replayLabel, ruleHitsRows });
 
 /* D-41 point 4, D-45 point 1: the events of Go to (g), from
    /api/events: the changes of enum and boolean fields, every message with warnings, the gaps in

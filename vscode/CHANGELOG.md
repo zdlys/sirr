@@ -1,5 +1,9 @@
 # Changelog
 
+## Not released yet
+
+- Live Together tab: `s` (New session) and `r` (Reset) act on every port the tab shows; `r` asks once, naming each port, and moves nothing to the trash when one port cannot switch (#5).
+
 ## 1.0.7
 
 - No change in the extension; it is licensed under the GNU General Public License, version 3 or later.
