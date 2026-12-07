@@ -433,7 +433,8 @@ SIRR refuses is listed in one message at the end. One row gets the question it a
   nothing to save, and Ctrl+S does nothing there. A form has changes when its "runs:" line is not
   the one it had when it opened or was saved last; then its tab title starts with ● ("● send ·
   demo → 5005"). A form of a saved line (opened from one, or saved once in its tab) with
-  changes asks when it is closed. VS Code closes a tab before it tells SIRR, so the question
+  changes asks when it is closed. It stays the form of its line also when you choose another
+  protocol in it: Save puts the new line in place of the old one. VS Code closes a tab before it tells SIRR, so the question
   comes after the close: **Save** saves it (when it cannot be saved, it opens again with your
   values and says why), **Don't save** drops the changes, **Cancel** (or Esc) opens the form
   again with your values. A form without changes, and a form that was never saved, close without

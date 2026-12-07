@@ -8,7 +8,9 @@
   are not saved has ● before its tab title. Closing a form of a saved line (opened from one, or
   saved once in its tab) with changes asks Save / Don't save / Cancel (VS Code closes the tab
   first, so Cancel opens the form again with the changes); a form that was never saved closes
-  without a question, as before. (#4)
+  without a question, as before. A form of a saved line stays the form of its line also when
+  another protocol is chosen in it (before, it became "not saved"): Save puts the new line in
+  place of the old one. (#4)
 
 ## 1.0.7
 

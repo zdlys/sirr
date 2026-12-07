@@ -239,10 +239,13 @@ class SendPanels {
     };
     const form = new FormPanel("sirr.send", title(), nonce => F.sendForm(state, nonce), {
       onChange: values => {
+        // Another protocol: a form of a saved line stays the form of that line (issue #4): Save
+        // puts the new line in its place, as for any other change (a saved send is tied to a
+        // target, never to a protocol), and closing it with changes asks.
         if (values.protocol && values.protocol !== state.protocol && !state.sending) {
           const chosen = protocols.find(p => p.name === values.protocol);
           Object.assign(state, F.mergeSendValues(state, values), {
-            protocol: values.protocol, rules: values.protocol, sets: [], fields: [], error: "", origin: "ad hoc", savedLine: undefined,
+            protocol: values.protocol, rules: values.protocol, sets: [], fields: [], error: "",
             sourceFile: chosen && chosen.source_file ? path.basename(chosen.source_file) : "",
             rulesFiles: chosen ? (chosen.rules_files || []).map(r => r.name) : [] });
           form.panel.webview.html = F.sendForm(state, nonce());

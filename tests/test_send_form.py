@@ -324,7 +324,7 @@ return module.exports; })();
 const panels = [];
 class StubPanel {
   constructor(id, title, page, handlers) { this.handlers = handlers; this.disposed = false; this.active = true; this.title = title;
-    this.page = page("n"); this.posted = []; this.errors = []; this.revealed = 0; panels.push(this); }
+    this.page = page("n"); this.posted = []; this.errors = []; this.revealed = 0; this.panel = { webview: {} }; panels.push(this); }
   replace(parts) { if ("error" in parts) this.errors.push(parts.error); } error(text) { this.errors.push(text); }
   post(m) { this.posted.push(m); } reveal() { this.revealed++; }
   dispose() { this.disposed = true; this.handlers.onDispose(); } }
@@ -465,6 +465,37 @@ def test_a_form_that_was_never_saved_closes_without_a_question() -> None:
     assert got == ["● send · demo → 5005", [0, 1, 0],
                    [["saved", "sirr send demo --port 5006"], ["asked", "Save the changes to the send form demo → 127.0.0.1:5006?"]],
                    3, "● send · demo → 5006"]
+
+
+@pytest.mark.parametrize("answer", ["save", "discard", "cancel"])
+def test_a_form_of_a_saved_line_keeps_its_line_when_its_protocol_changes(answer: str) -> None:
+    """The form stays the form of its line: its title has ●, it shows Save, closing it asks, and
+    Save puts the new line in place of that line (saveSend gets the line as the form's origin)."""
+    got = _panels(f"""
+      answers = [{json.dumps(answer)}];
+      const origins = [];
+      const save = ui.saveSend;
+      ui.saveSend = async state => {{ origins.push({{ ...state.origin }}); return save(state); }};
+      await sends.open({{ protocol: "demo", port: "5005", origin: {{ file: "bench", line: 2 }} }});
+      await panels[0].handlers.onChange({{ protocol: "meter" }});
+      const state = [...sends.forms.values()][0].state;
+      const head = FORMS.sendHead(state), title = panels[0].title, origin = {{ ...state.origin }};
+      panels[0].dispose();
+      await sends.asking;
+      return [title, origin, /data-act="saveto"/.test(head), /saved send bench, line 2/.test(head), log, origins,
+              panels.length, panels[1] ? panels[1].title : null];""")
+    title, origin, save_shown, origin_shown, log, origins, opened, again = got
+    assert title == "● send · meter → 5005" and origin == {"file": "bench", "line": 2} and save_shown and origin_shown
+    assert log[0] == ["asked", "Save the changes to the send form meter → 127.0.0.1:5005?"]
+    question = run('F.closeQuestion({protocol: "meter", port: "5005", origin: {file: "bench", line: 2}})')
+    assert question["detail"].startswith("Save puts them in place of its line (saved send bench, line 2).")
+    if answer == "save":
+        assert log[1:] == [["saved", "sirr send meter --port 5005"]] and origins == [{"file": "bench", "line": 2}]
+        assert opened == 1
+    elif answer == "discard":
+        assert log[1:] == [] and opened == 1
+    else:
+        assert log[1:] == [] and opened == 2 and again == "● send · meter → 5005"
 
 
 def test_several_closed_forms_ask_one_after_the_other_and_not_while_the_window_closes() -> None:

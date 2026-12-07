@@ -5,7 +5,9 @@
 - Send form: Ctrl+S (Cmd+S on macOS) saves it, as its Save does; when it cannot be saved yet, it
   says what is missing. A form with changes that are not saved has ● before its title; closing a
   form of a saved line with changes asks Save / Don't save / Cancel (Cancel opens it again with
-  the changes). A form that was never saved closes without a question, as before. (#4)
+  the changes). A form that was never saved closes without a question, as before. A form of a
+  saved line stays the form of its line also when another protocol is chosen in it: Save puts
+  the new line in place of the old one. (#4)
 
 ## 1.0.7
 
