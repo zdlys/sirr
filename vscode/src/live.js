@@ -167,7 +167,7 @@ function createLive(api, output, sessions) {
     }
     const items = runs.flatMap(run => [
       { label: `${run.name}`, iconPath: uiIcon("broadcast"), description: `${run.rules_file ? `${run.rules_file} · ` : ""}${originText(run)} · open the live view`, detail: run.command, run, stop: false },
-      { label: `Stop udp/${run.port}`, iconPath: uiIcon("debug-stop"), description: `sirr stop --port ${run.port}; the session is kept`, run, stop: true }]);
+      { label: `Stop udp/${run.port}`, iconPath: uiIcon("debug-stop"), description: `sirr stop --port ${run.port}; what was recorded is kept`, run, stop: true }]);
     const choice = await vscode.window.showQuickPick(items, { placeHolder: "What listens on this computer" });
     if (!choice) return;
     if (choice.stop) vscode.commands.executeCommand("sirr.stop", { data: choice.run });

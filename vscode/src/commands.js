@@ -783,7 +783,7 @@ function registerCommands(context, api, views, output, refresh, tools, rules, se
       try { names = ((await api.get("running")).runs || []).map(r => r.name); } catch (error) { /* asked without the list */ }
       if (names && !names.length) { vscode.window.showInformationMessage("SIRR: nothing listens on this computer."); return; }
       const stop = "Stop every run";
-      const yes = await vscode.window.showWarningMessage(stopAllQuestion(names), { modal: true, detail: "sirr stop --all; the sessions are kept." }, stop);
+      const yes = await vscode.window.showWarningMessage(stopAllQuestion(names), { modal: true, detail: "sirr stop --all; what was recorded is kept." }, stop);
       if (yes !== stop) return;
       const nothing = stopNothingText(await act("stop", { all: true }), { all: true });
       if (nothing) vscode.window.showInformationMessage(nothing);

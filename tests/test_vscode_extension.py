@@ -1999,10 +1999,10 @@ def test_closing_a_live_tab_asks_only_when_it_should() -> None:
     assert got["ask"] == [True, False, False, False, False, False, True, False]
     assert got["question"] == [
         {"message": "demo@5001 still records (1,779 messages). Stop recording?",
-         "detail": "Stop recording stops udp/5001; the session is kept."},
+         "detail": "Stop recording stops udp/5001; what was recorded is kept."},
         {"message": "demo@5001 still records (1 message). Stop recording?",
-         "detail": "Stop recording stops udp/5001: demo@5001, status@5001. The sessions are kept."},
-        {"message": "demo@5001 still records. Stop recording?", "detail": "Stop recording stops udp/5001; the session is kept."}]
+         "detail": "Stop recording stops udp/5001: demo@5001, status@5001. What was recorded is kept."},
+        {"message": "demo@5001 still records. Stop recording?", "detail": "Stop recording stops udp/5001; what was recorded is kept."}]
     assert got["all"] == ["Stop every run? demo@5001, status@5001, demo@5014", "Stop every run?"]
 
 

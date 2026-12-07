@@ -485,8 +485,8 @@ function closeQuestion(run, count, onPort) {
   const messages = Number.isFinite(count) ? ` (${count.toLocaleString("en-US")} ${count === 1 ? "message" : "messages"})` : "";
   const port = portOfRun(run), others = (onPort || []).filter(name => name !== run);
   return { message: `${run} still records${messages}. Stop recording?`,
-           detail: others.length ? `Stop recording stops udp/${port}: ${[run, ...others].join(", ")}. The sessions are kept.`
-             : `Stop recording stops udp/${port}; the session is kept.` };
+           detail: others.length ? `Stop recording stops udp/${port}: ${[run, ...others].join(", ")}. What was recorded is kept.`
+             : `Stop recording stops udp/${port}; what was recorded is kept.` };
 }
 
 /** The question of "Stop every run": "Stop every run? demo@5001, status@5001, demo@5014" (null:
