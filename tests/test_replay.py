@@ -88,6 +88,18 @@ def test_replay_a_session_to_the_port_it_was_recorded_on(data: DataFolder, demo_
     assert "Sent 3 of 3 messages in" in out
 
 
+def test_replay_takes_the_session_name_sirr_prints(data: DataFolder, demo_decoder: KaitaiDecoder,
+                                                     capsys: pytest.CaptureFixture[str]) -> None:
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as receiver:
+        receiver.bind(("127.0.0.1", 0))
+        receiver.settimeout(30)
+        port = receiver.getsockname()[1]
+        session, payloads = _session(data.recordings / f"demo@{port}", demo_decoder)
+        assert main(["replay", f"demo@{port}/{session.name}", "--until", "#2"]) == EXIT_OK
+        assert [receiver.recv(4096) for _ in range(2)] == payloads[:2]
+    assert f"Replaying 2 messages of {session.name} to 127.0.0.1:{port}" in capsys.readouterr().out
+
+
 def test_replay_errors(data: DataFolder, demo_decoder: KaitaiDecoder, tmp_path: Path,
                        capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["replay", "demo"]) == EXIT_CONFIG_ERROR

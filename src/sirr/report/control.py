@@ -133,7 +133,7 @@ def run_arguments(body: dict[str, Any]) -> list[str]:
 
 def check_run(data: DataFolder, words: list[str]) -> list[RunSpec]:
     """The runs the arguments describe, checked exactly as ``sirr run`` checks them."""
-    from sirr.cli.run import parse_run_line
+    from sirr.cli.run import check_saved_line, parse_run_line
     from sirr.run.saved import SavedError, read_lines
 
     try:
@@ -145,7 +145,15 @@ def check_run(data: DataFolder, words: list[str]) -> list[RunSpec]:
                 except ValueError as exc:
                     raise ControlError(f"saved/{words[1]}.run line {number} ({' '.join(line)}): {exc}") from None
             return runs
-        return parse_run_line(data, _without_option(words, "--save"), ("", 0))
+        line = _without_option(words, "--save")
+        runs = parse_run_line(data, line, ("", 0))
+        if "--save" in words:  # refused before anything starts, as sirr run --save refuses it
+            name = words[words.index("--save") + 1]
+            try:
+                check_saved_line(data, name, line)
+            except ValueError as exc:
+                raise ControlError(f"not saved to saved/{name}.run: {exc}") from None
+        return runs
     except SavedError as exc:
         raise ControlError(str(exc)) from None
     except ValueError as exc:
@@ -376,6 +384,7 @@ def session_reset(data: DataFolder, body: dict[str, Any]) -> dict[str, Any]:
 
 
 def saved_add(data: DataFolder, body: dict[str, Any]) -> dict[str, Any]:
+    from sirr.cli.run import check_saved_line
     from sirr.cli.traffic import check_send_line
     from sirr.run.saved import KINDS, SavedError, add_line, kind_of
 
@@ -388,7 +397,9 @@ def saved_add(data: DataFolder, body: dict[str, Any]) -> dict[str, Any]:
         raise ControlError(f"kind must be run or send, not {kind!r}")
     try:
         if kind == "run":
-            check_run(data, words)
+            there = check_saved_line(data, name, words)
+            if there is not None:
+                raise ControlError(f"line {there} of saved/{name}.run is this run already; not added again")
         else:
             check_send_line(data, words)
         number = add_line(data, name, kind, words)

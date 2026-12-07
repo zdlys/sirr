@@ -26,7 +26,9 @@ def saved_main(argv: Sequence[str]) -> int:
     add = commands.add_parser("add", help="add a line to a saved run or send without starting it",
                               description="Add a line to saved/NAME.run (or saved/NAME.send with the word send "
                               "before the arguments; a new name is a run unless the word says send). The line "
-                              "is checked as the command would check it.")
+                              "is checked as the command would check it; a run line also as sirr run --saved "
+                              "NAME would check the file with it, and a run line that is there already is not "
+                              "added again.")
     add.add_argument("name", metavar="NAME")
     add.add_argument("words", nargs=argparse.REMAINDER, metavar="ARGS",
                      help="the arguments of sirr run or sirr send, after the command word")
@@ -67,9 +69,11 @@ def saved_main(argv: Sequence[str]) -> int:
         kind, words = words[0], words[1:]
     try:
         if kind == "run":
-            from sirr.cli.run import parse_run_line
+            from sirr.cli.run import check_saved_line
 
-            parse_run_line(data, words, (f"{args.name}.run", 0))
+            there = check_saved_line(data, args.name, words)
+            if there is not None:
+                raise ValueError(f"line {there} of saved/{args.name}.run is this run already; not added again")
         else:
             from sirr.cli.traffic import check_send_line
 

@@ -259,7 +259,7 @@ def test_a_session_without_messages_is_removed_without_a_question(
     assert b"the session had no messages; it was removed" in terminal.text
     assert b"Keep this session" not in terminal.text
     config = data_folder / "recordings" / f"{PLAIN_PROTOCOL}@{port}"
-    assert not [p for p in config.iterdir() if p.is_dir()]
+    assert not config.exists()  # no session is left, so the run folder went with it
 
 
 def test_two_runs_in_one_terminal(write_settings: WriteSettings, data_folder: Path) -> None:

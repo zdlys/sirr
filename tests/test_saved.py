@@ -160,7 +160,7 @@ class TestCommands:
         out = capsys.readouterr().out
         assert "Saved as line 1 of saved/lab.run: sirr run --saved lab" in out and "Listening" in out
         assert (prepared.saved / "lab.run").read_text() == f"{PLAIN_PROTOCOL} --port 5005\n"
-        assert fake_app[0].config.saved is None  # an ad hoc run, even when it is saved
+        assert fake_app[-1].config.saved is None  # an ad hoc run, even when it is saved
         assert main(["run", "demo", f"--save=lab", "--port", "5006,5007", "--rules", "demo"]) == EXIT_OK
         assert (prepared.saved / "lab.run").read_text().splitlines()[1] == "demo --port 5006,5007 --rules demo"
         assert main(["saved"]) == EXIT_OK
@@ -272,3 +272,75 @@ class TestCommands:
             assert len([receiver.recv(4096) for _ in range(2)]) == 2
         (saved,) = (prepared.root / "sent" / f"demo@{port}").iterdir()
         assert len(list(saved.glob("*.bin"))) == 2 and f"Saved in {saved}" in capsys.readouterr().out
+
+
+class TestSavingChecksAsStarting:
+    """A line goes into a saved run only when the saved run still starts with it, and a line
+    that is there already is not added again (sirr run --save, sirr saved add, /api/saved-add)."""
+
+    def test_saved_add_refuses_a_line_the_start_would_refuse(self, prepared: DataFolder,
+                                                             capsys: pytest.CaptureFixture[str]) -> None:
+        assert main(["saved", "add", "lab", "demo", "--port", "5005"]) == EXIT_OK
+        capsys.readouterr()
+        for again in (["demo", "--port", "5005"], ["demo", "--port=5005"], ["demo", "--port", "5005", "--rules", "demo"]):
+            assert main(["saved", "add", "lab", *again]) == EXIT_CONFIG_ERROR
+            assert capsys.readouterr().err == "sirr: line 1 of saved/lab.run is this run already; not added again\n"
+        assert main(["saved", "add", "lab", "demo", "--port", "5005,5006"]) == EXIT_CONFIG_ERROR
+        assert "demo@5005 is in line 1 of saved/lab.run already" in capsys.readouterr().err
+        # demo and demo_with_rule have the same format and no ID check: the check before start (D-08)
+        assert main(["saved", "add", "lab", "demo_with_rule", "--port", "5005"]) == EXIT_CONFIG_ERROR
+        assert "demo and demo_with_rule share port 5005, and SIRR cannot tell them apart" in capsys.readouterr().err
+        assert read_lines(prepared, "lab", "run") == [(1, ["demo", "--port", "5005"])]
+        assert main(["saved", "add", "lab", "demo_with_rule", "--port", "5006"]) == EXIT_OK  # another port
+        assert main(["run", "--saved", "lab", "--show"]) == EXIT_OK
+
+    def test_run_save_again_adds_nothing_and_starts(self, prepared: DataFolder, monkeypatch: pytest.MonkeyPatch,
+                                                    capsys: pytest.CaptureFixture[str]) -> None:
+        from sirr.run.app import MonitorGroup
+
+        started: list[str] = []
+        monkeypatch.setattr(MonitorGroup, "start", lambda self: started.append("start"))
+        monkeypatch.setattr(MonitorGroup, "run_until_stopped", lambda self, presenter: True)
+        monkeypatch.setattr("sirr.cli.run._report_sessions", lambda *args, **kwargs: None)
+        add_line(prepared, "lab", "run", ["demo", "--port", "5005"])
+        assert main(["run", "demo", "--port", "5005", "--save", "lab"]) == EXIT_OK
+        assert "Line 1 of saved/lab.run is this run already; not added again" in capsys.readouterr().out
+        assert started == ["start"] and read_lines(prepared, "lab", "run") == [(1, ["demo", "--port", "5005"])]
+        # A line that the saved run cannot start with: not saved, and nothing starts.
+        assert main(["run", "demo_with_rule", "--port", "5005", "--save", "lab"]) == EXIT_CONFIG_ERROR
+        err = capsys.readouterr().err
+        assert err.startswith("sirr: not saved to saved/lab.run: demo and demo_with_rule share port 5005")
+        assert main(["run", "demo", "demo_with_rule", "--port", "5007", "--save", "other"]) == EXIT_CONFIG_ERROR
+        assert "SIRR cannot tell them apart" in capsys.readouterr().err
+        assert started == ["start"] and not (prepared.saved / "other.run").exists()
+        assert read_lines(prepared, "lab", "run") == [(1, ["demo", "--port", "5005"])]
+
+    def test_a_saved_run_broken_on_disk_is_listed_and_mended_line_by_line(
+            self, prepared: DataFolder, capsys: pytest.CaptureFixture[str]) -> None:
+        prepared.saved.mkdir()
+        (prepared.saved / "lab.run").write_text("demo --port 5005\ndemo --port 5005\ngone --port 5006\n"
+                                                "demo_with_rule --port 5005\n", encoding="utf-8")
+        assert main(["saved"]) == EXIT_OK
+        out = capsys.readouterr().out
+        assert "lab                  run   4 lines" in out and "    4  sirr run demo_with_rule --port 5005" in out
+        assert main(["saved", "add", "lab", "demo", "--port", "5005"]) == EXIT_CONFIG_ERROR  # line 1 has it
+        assert "line 1 of saved/lab.run is this run already" in capsys.readouterr().err
+        for line in (4, 3, 2):
+            assert main(["saved", "remove", "lab", str(line)]) == EXIT_OK
+        assert read_lines(prepared, "lab", "run") == [(1, ["demo", "--port", "5005"])]
+
+    def test_the_control_api_checks_as_the_commands(self, prepared: DataFolder) -> None:
+        from sirr.report import control
+
+        control.saved_add(prepared, {"name": "lab", "args": ["demo", "--port", "5005"]})
+        with pytest.raises(control.ControlError, match="line 1 of saved/lab.run is this run already"):
+            control.saved_add(prepared, {"name": "lab", "args": ["demo", "--port", "5005"]})
+        with pytest.raises(control.ControlError, match="SIRR cannot tell them apart"):
+            control.saved_add(prepared, {"name": "lab", "args": ["demo_with_rule", "--port", "5005"]})
+        # A start with Save (the listen form, Add a line…): refused before anything is spawned.
+        with pytest.raises(control.ControlError, match="^not saved to saved/lab.run: demo and demo_with_rule share"):
+            control.check_run(prepared, control.run_arguments(
+                {"protocol": "demo_with_rule", "port": 5005, "save": "lab"}))
+        assert [run.name for run in control.check_run(prepared, control.run_arguments(
+            {"protocol": "demo", "port": 5005, "save": "lab"}))] == ["demo@5005"]  # again: it starts
+        assert read_lines(prepared, "lab", "run") == [(1, ["demo", "--port", "5005"])]

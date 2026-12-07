@@ -152,9 +152,10 @@ def test_run_needs_a_protocol_and_a_port(prepared: DataFolder, fake_app: type[Fa
     assert main(["run", "demo"]) == EXIT_USAGE
     err = capsys.readouterr().err
     assert "sirr run demo needs a port: sirr run demo --port PORT" in err and "demo has no recordings yet" in err
-    (prepared.recordings / "demo@5005").mkdir()
-    (prepared.recordings / "demo@5010").mkdir()
-    (prepared.recordings / "demo").mkdir()  # a recording of 0.18: no port known
+    (prepared.recordings / "demo@5005" / "20261124-145800").mkdir(parents=True)
+    (prepared.recordings / "demo@5010" / "20261124-145800").mkdir(parents=True)
+    (prepared.recordings / "demo@5020").mkdir()  # no session: no recording on 5020
+    (prepared.recordings / "demo" / "20261124-145800").mkdir(parents=True)  # a recording of 0.18: no port known
     assert main(["run", "demo"]) == EXIT_USAGE
     assert "demo was recorded on port 5005, 5010: sirr run demo --port 5010" in capsys.readouterr().err
     assert not fake_app.created
