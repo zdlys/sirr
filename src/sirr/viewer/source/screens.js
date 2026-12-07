@@ -143,8 +143,9 @@ async function openSession(path) {
   const pending = state.pendingSelect;
   state.pendingSelect = undefined;
   if (Number.isInteger(pending) && pending < session.count) { goTo(`#${pending + 1}`); return; }
-  // A running session opens following its newest message, the list at the bottom (D-30).
-  if (session.running && !params.has("select")) { followNewest(); return; }
+  // A running session opens following its newest message, the list at the bottom (D-30);
+  // one with no message yet goes on to select(), which empties the message panel.
+  if (session.running && !params.has("select") && state.rows.length) { followNewest(); return; }
   const requested = params.has("select") ? Number(params.get("select")) : NaN;
   const firstRow = Number.isInteger(requested) ? state.rows.indexOf(requested)
     : state.rows.findIndex(r => r >= 0 && (session.status[r] === WARNING || session.status[r] === ERROR));

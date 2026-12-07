@@ -305,8 +305,9 @@ the trash (Move to trash…).
   asks, stops the background run (every port of its process) and starts the same command in a
   terminal (the terminal screen; a new session).
 - **Rules files and Problems.** A rules file under a protocol opens in the editor. Each save
-  runs `sirr rules check PROTOCOL --rules NAME --json`; its problems appear in the Problems
-  view under the word that is wrong (cleared when the check passes). A hover on a field
+  runs `sirr rules check PROTOCOL --rules NAME --json`; every problem of the file appears in
+  the Problems view under the word that is wrong, or on the line of the key it is about
+  (cleared when the check passes). A hover on a field
   shows its type and values from the protocol's schema (`/api/schema`); completion offers
   the field paths, enum values and the keys of a rule; Ctrl+. changes a misspelt field to
   the one SIRR suggests; above each rule a CodeLens counts its warnings in the protocol's

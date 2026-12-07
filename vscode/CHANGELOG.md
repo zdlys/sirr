@@ -2,6 +2,9 @@
 
 ## Not released yet
 
+- Problems of a rules file: every problem of the file at each save (before, often only the first),
+  each on the line of the key it is about, else of its section.
+
 - A session tab opens an ended session of more than 100,000 messages whole (it stopped at #100,000 or stayed empty); the bar says how far the load is. Together gets all messages of its ended sessions too (#7).
 
 ## 1.0.7

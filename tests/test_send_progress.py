@@ -178,6 +178,36 @@ def test_stale_files_are_ignored_and_removed(tmp_path: Path) -> None:
     assert read_sends(tmp_path / "nothing") == []
 
 
+def test_a_file_whose_pid_another_program_got_is_stale(tmp_path: Path) -> None:
+    """``pid_start``: when the send's process started; a file whose pid is another process's
+    now (its start is another) is stale, as one whose process is gone."""
+    from sirr.run.running import process_start
+    from sirr.send.progress import same_process
+
+    mark = process_start(os.getpid())
+    assert mark is not None and mark == process_start(os.getpid())
+    dead = _dead_pid()
+    assert process_start(dead) is None
+    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        assert wait_until(lambda: process_start(other.pid) is not None)
+        assert process_start(other.pid) != mark  # another process: another start
+        live = SendProgress(tmp_path, "sirr send demo --port 5005")
+        live.line("127.0.0.1", 5005, 0)
+        assert _state(live.path)["pid_start"] == mark and same_process(_state(live.path)) is True
+        reused = {"pid": other.pid, "pid_start": mark, "command": "sirr send x", "sent": 3}
+        status_path(tmp_path, other.pid).write_text(json.dumps(reused))
+        assert same_process(reused) is False
+        assert same_process({**reused, "pid": dead}) is False
+        assert same_process({"pid": other.pid, "command": "sirr send x"}) is None  # SIRR 1.0.7: not known
+        assert [state["pid"] for state in read_sends(tmp_path)] == [os.getpid()]
+        assert not status_path(tmp_path, other.pid).exists()
+        live.finish(0)
+    finally:
+        other.kill()
+        other.wait()
+
+
 # The command ------------------------------------------------------------------------------
 
 
