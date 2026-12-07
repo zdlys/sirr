@@ -764,6 +764,50 @@ def test_the_vscode_together_tab_looks_at_its_sessions_in_one_request(page: DevT
         writer.stop(60)
 
 
+def test_the_vscode_together_tab_follows_again_at_once_on_a_quiet_port(page: DevTools, prepared: DataFolder,
+                                                                       demo_decoder: KaitaiDecoder) -> None:
+    """#6: in a live Together tab with no new message, End and "↓ latest" select the last row
+    at once, scroll to it and follow again (before, they waited for the next message)."""
+    recordings = prepared.root / "recordings"
+    writer, written = _live_writer(recordings, f"{PLAIN_PROTOCOL}@6004", prepared.root)
+    server = ReportServer(recordings)
+    server.start()
+    count = 120  # more rows than the list shows: following scrolls
+    try:
+        _send_to(writer, written, demo_decoder, 0, count)
+        assert writer.session_directory is not None
+        paths = [writer.session_directory.relative_to(recordings).as_posix()]
+        source = (VSCODE / "src" / "together.js").read_text(encoding="utf-8")
+        body = source[source.index("<body><div") + len("<body>"):source.index("<script nonce")]
+        css = "".join((VSCODE / "media" / name).read_text(encoding="utf-8") for name in ("session.css", "together.css"))
+        script = (VSCODE / "media" / "look.js").read_text(encoding="utf-8") + "\n" + \
+            (VSCODE / "media" / "together.js").read_text(encoding="utf-8")
+        _webview(page, server, script, css, body)
+        page.evaluate(f"window.postMessage({{type: 'open', paths: {json.dumps(paths)}, title: 't · live', live: true}})")
+        state = """(() => { const list = document.getElementById('list'), sel = document.querySelector('#spacer .trow.sel');
+          return { sel: sel ? Number(sel.dataset.i) : -1, latest: !!document.querySelector('#bar [data-a="follow"]'),
+                   end: list.scrollTop + list.clientHeight >= list.scrollHeight - 20, live: !!document.querySelector('#bar .live'),
+                   m: [list.scrollTop, list.clientHeight, list.scrollHeight] }; })()"""
+        # The last row selected, the list at its end (within a row), no "↓ latest": following.
+        last = f"(s => s.sel === {count - 1} && !s.latest && s.end && s.live)({state})"
+        assert page.wait_for(f"{LISTED} === {count} && {last}"), page.evaluate(state)
+        for how in ("End", "button"):
+            page.evaluate("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Home'}))")
+            assert page.wait_for(f"(s => s.sel === 0 && s.latest && !s.end)({state})"), page.evaluate(state)
+            if how == "End":
+                page.evaluate("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'End'}))")
+            else:
+                page.evaluate("document.querySelector('#bar [data-a=\"follow\"]').click()")
+            # At once: no new message comes, so nothing waits for one.
+            assert page.evaluate(last), (how, page.evaluate(state))
+        assert written[0] == count
+        errors = [m for m in page.evaluate("window.posted") if m.get("type") == "page error"]
+        assert not errors, errors
+    finally:
+        server.stop()
+        writer.stop(60)
+
+
 # drawing in the webview -----------------------------------------------------
 
 # The page-side time of a look (taking the answer and drawing it: "page" of the look-times line,

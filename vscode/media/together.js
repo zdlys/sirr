@@ -538,13 +538,22 @@ if (typeof acquireVsCodeApi === "function") (function page() {
     if (T.live && T.follow && i < M.count - 1) T.follow = false;
     render(false); scrollTo(how);
   }
+  /** End and "↓ latest", live: the latest row at once, at the end, and the tab follows again, as
+      the session tab's follow() (media/session.js). Not left to the next look: one that finds
+      nothing new draws nothing, so on a quiet port nothing moved (#6). */
+  function follow() {
+    T.follow = true;
+    const M = T.merged;
+    if (M && M.count) { T.sel = M.count - 1; T.moment = M.ts[T.sel]; }
+    need({ columnsNow: true }); render(false);
+  }
 
   document.addEventListener("click", event => {
     const t = /** @type {HTMLElement} */ (event.target), a = t.closest("[data-a]");
     if (a) {
       const act = a.getAttribute("data-a"), v = a.getAttribute("data-v") || "";
       if (act === "hide") { const s = T.sessions[Number(v)]; s.hidden = !s.hidden; remerge(); T.sel = Math.max(0, latestAt(T.merged.ts, T.merged.count, T.moment)); render(false); }
-      else if (act === "follow") { T.follow = true; want(); }
+      else if (act === "follow") follow();
       else if (act === "openIn") { const [k, n] = v.split(":").map(Number); vscode.postMessage({ type: "openIn", path: T.sessions[k].path, n }); }
       else if (act === "expand") { foldAll(T.fold, true); columnsNow(); } else if (act === "collapse") { foldAll(T.fold, false); columnsNow(); }
       return;
@@ -592,7 +601,7 @@ if (typeof acquireVsCodeApi === "function") (function page() {
     else if (k === "PageDown" || k === "PageUp") {  // A page, to the first or the last row at most
       event.preventDefault(); if (M && M.count) choose(Math.max(0, Math.min(M.count - 1, T.sel + (k === "PageDown" ? page : -page))));
     }
-    else if (k === "End") { event.preventDefault(); if (T.live) { T.follow = true; want(); } else choose(T.merged.count - 1); }
+    else if (k === "End") { event.preventDefault(); if (T.live) follow(); else choose(T.merged.count - 1); }
     else if (k === "Home") { event.preventDefault(); choose(0); }
     else if (k === "n") {  // N and N (Shift+n), the next and the previous anomaly
       event.preventDefault();

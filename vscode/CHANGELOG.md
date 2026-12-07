@@ -1,5 +1,9 @@
 # Changelog
 
+## Not released yet
+
+- Live Together tab: `End` and "↓ latest" select the last row and follow again at once, also when no new message comes (#6).
+
 ## 1.0.7
 
 - No change in the extension; it is licensed under the GNU General Public License, version 3 or later.

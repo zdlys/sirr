@@ -1,5 +1,11 @@
 # Changelog
 
+## Not released yet
+
+- **VS Code, live Together tab:** on a port with no new message, `End` and the "↓ latest" button
+  did nothing until the next message came. They now select the last row at once, scroll to it and
+  follow again, as `End` does in the live session tab (#6).
+
 ## 1.0.7
 
 - **License:** SIRR is licensed under the GNU General Public License, version 3 or later
