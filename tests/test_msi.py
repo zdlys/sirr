@@ -75,7 +75,9 @@ def test_the_package_is_staged_and_install_ps1_installs_it(wxs: ElementTree.Elem
     assert clean.get("After") == "SirrInstall" and 'rd /s /q "[SirrStage]"' in _set_property(wxs, "SirrCleanStage")
     actions = {e.get("Id"): e for e in wxs.iterfind(".//wix:CustomAction", NS)}
     assert actions["SirrInstall"].get("Return") == "check" and actions["SirrCleanStage"].get("Return") == "ignore"
-    for action in actions.values():
+    for name, action in actions.items():
+        if name == "SirrCheck":
+            continue
         assert (action.get("Execute"), action.get("Impersonate"), action.get("DllEntry")) == (
             "deferred", "yes", "WixQuietExec")
 
@@ -92,6 +94,37 @@ def test_uninstalling_runs_install_ps1_of_the_program_folder(wxs: ElementTree.El
         assert _custom(wxs, name).get("Condition") == 'NOT (REMOVE~="ALL")'
 
 
+def test_the_wizard_shows_sirrs_licence(wxs: ElementTree.Element) -> None:
+    ui = wxs.find(".//{http://wixtoolset.org/schemas/v4/wxs/ui}WixUI")
+    assert ui is not None and ui.get("Id") == "WixUI_Minimal"  # welcome with licence, progress, finish
+    (variable,) = wxs.iterfind(".//wix:WixVariable", NS)
+    assert (variable.get("Id"), variable.get("Value")) == ("WixUILicenseRtf", "$(var.LicenseRtf)")
+
+
+def test_the_wizard_names_sirr_that_runs_before_anything_changes(wxs: ElementTree.Element) -> None:
+    (custom,) = wxs.iterfind(".//wix:InstallUISequence/wix:Custom", NS)
+    assert (custom.get("Action"), custom.get("Before")) == ("SirrCheck", "ExecuteAction")
+    action = next(e for e in wxs.iterfind(".//wix:CustomAction", NS) if e.get("Id") == "SirrCheck")
+    assert (action.get("Execute"), action.get("Return"), action.get("DllEntry")) == ("immediate", "check", "WixQuietExec")
+    (command,) = [e for e in wxs.iterfind(".//wix:SetProperty", NS) if e.get("Id") == "WixQuietExecCmdLine"]
+    assert command.get("Sequence") == "ui"
+    value = command.get("Value") or ""
+    script = '"[LocalAppDataFolder]Programs\\SIRR\\setup\\install.ps1"'
+    # Only when the installed SIRR has the script; its own detection of what runs (-Check).
+    assert value.startswith(f'"[System64Folder]cmd.exe" /d /c if exist {script} ')
+    assert value.endswith(f'-File {script} -Check -Target "[LocalAppDataFolder]Programs\\SIRR"')
+
+
+def test_the_licence_as_rtf() -> None:
+    rtf = build_msi.license_rtf("GNU {GPL}\r\n\tC:\\path \u00e9\U0001f600\n").decode("ascii")
+    assert rtf.startswith("{\\rtf1\\ansi") and rtf.endswith("}\n")
+    assert "GNU \\{GPL\\}\\par\n" in rtf
+    assert "    C:\\\\path \\u233?\\u-10179?\\u-8704?\\par\n" in rtf
+    licence = build_msi.license_rtf((PROJECT_ROOT / "LICENSE").read_text(encoding="utf-8")).decode("ascii")
+    assert "GNU GENERAL PUBLIC LICENSE" in licence and licence.count("{") - licence.count("\\{") == \
+        licence.count("}") - licence.count("\\}")
+
+
 def test_the_msi_version(tmp_path: Path) -> None:
     (tmp_path / "VERSION").write_text("1.0.8\n")
     assert build_msi.package_version(tmp_path) == "1.0.8"
@@ -102,9 +135,11 @@ def test_the_msi_version(tmp_path: Path) -> None:
 
 
 def test_the_wix_command(tmp_path: Path) -> None:
-    command = build_msi.wix_command(tmp_path / "package", tmp_path / "sirr.msi", "1.0.8")
+    command = build_msi.wix_command(tmp_path / "package", tmp_path / "sirr.msi", "1.0.8", tmp_path / "L.rtf")
     assert command[:3] == ["wix", "build", str(WXS)]
-    assert ["-arch", "x64"] == command[3:5] and "WixToolset.Util.wixext" in command
+    assert ["-arch", "x64"] == command[3:5]
+    assert ["-ext", "WixToolset.Util.wixext", "-ext", "WixToolset.UI.wixext"] == command[5:9]
+    assert f"LicenseRtf={tmp_path / 'L.rtf'}" in command
     assert f"Package={tmp_path / 'package'}" in command and "Version=1.0.8" in command
     assert command[-2:] == ["-o", str(tmp_path / "sirr.msi")]
 
@@ -122,4 +157,5 @@ def test_the_workflow_runs_only_for_the_installers() -> None:
     for path in ('"packaging/**"', '"scripts/build_*.py"', '".github/workflows/installers.yml"'):
         assert path in paths
     assert "dotnet tool install --global wix --version 5.0.2" in text
-    assert "WixToolset.Util.wixext/5.0.2" in text and "check-installers.ps1" in text
+    assert "WixToolset.Util.wixext/5.0.2" in text and "WixToolset.UI.wixext/5.0.2" in text
+    assert "check-installers.ps1" in text

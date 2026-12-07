@@ -63,7 +63,7 @@ Self-test passed.
 Then **open a new terminal** (Windows Terminal, PowerShell or Command Prompt;
 an old one does not know the new PATH yet), or start **SIRR Command Prompt** in the
 Start menu: a Command Prompt where `sirr` works, which shows `sirr --help` first. The
-Start menu folder SIRR also has **SIRR User Guide**, this guide. SIRR is listed in
+Start menu folder SIRR also has **SIRR User Guide**, this guide in Notepad. SIRR is listed in
 Windows' "Installed apps" (Settings → Apps), with its version.
 
 The package also holds the SIRR extension for VS Code (`sirr-<version>.vsix`). When VS Code
@@ -87,16 +87,21 @@ leaves VS Code alone.
 Instead of the zip, you can use `sirr-<version>-windows-x64.msi`: double-click it. It
 installs the same program into the same folder, with the same steps (PATH, self-test, VS Code
 extension, "Installed apps", Start menu), and needs no administrator rights or network either.
-It shows only a progress bar; open **SIRR Command Prompt** in the Start menu afterwards. To
+It shows the usual setup wizard: a welcome page with SIRR's licence (GNU GPL, version 3 or
+later), progress, and a finish page. Then open **SIRR Command Prompt** in the Start menu. To
 install without any window: `msiexec /i sirr-<version>-windows-x64.msi /qn`.
 
-- The MSI asks nothing. If SIRR still runs (a run, send or replay, or VS Code with SIRR open),
-  it stops with an error and changes nothing: close VS Code, run `sirr stop --all`, and try
-  again. To see why an MSI failed: `msiexec /i sirr-<version>-windows-x64.msi /l*v msi.log`,
+- The MSI does not stop SIRR. If SIRR still runs (a run, send or replay, or VS Code with SIRR
+  open), the wizard says so before it changes anything: a message lists what runs. Close it
+  (`sirr stop --all` stops every run, each session is closed and kept; close every VS Code
+  window), then click **Retry**. **Cancel** ends the setup with nothing changed.
+- Without a window (`/qn`) nobody can be asked: the MSI stops with an error and changes
+  nothing. To see why an MSI failed: `msiexec /i sirr-<version>-windows-x64.msi /qn /l*v msi.log`,
   then look for `WixQuietExec` in `msi.log`; the installer's lines are there.
 - **Updating:** a newer MSI, or the zip's `install.cmd`: each one replaces what the other
   installed. "Installed apps" lists SIRR once, whichever you used last.
-- **Removing:** Uninstall of SIRR in "Installed apps", as above.
+- **Removing:** Uninstall of SIRR in "Installed apps", as above. Double-clicking the MSI of the
+  installed version offers Repair and Remove too.
 - Windows may warn that the publisher is unknown: the MSI is not signed.
 
 ### On a developer machine

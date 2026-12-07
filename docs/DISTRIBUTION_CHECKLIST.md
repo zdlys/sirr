@@ -39,9 +39,11 @@ or the Kaitai compiler installed and, ideally, without network access.
      `sirr-<version>.vsix` is in the program folder. With `install.cmd -NoVSCode`:
      VS Code is not touched.
    - Settings → Apps → Installed apps lists SIRR once, with the version of the package,
+     the publisher SIRR, a link to the project's page,
      the SIRR icon and a size; it offers Uninstall only (no Modify, no Repair).
    - The Start menu has the folder SIRR with "SIRR Command Prompt" (opens a Command Prompt
-     that shows `sirr --help`; `sirr --version` works there) and "SIRR User Guide".
+     that shows `sirr --help`; `sirr --version` works there) and "SIRR User Guide" (the guide
+     in Notepad).
 2. In a **new** terminal (Windows Terminal, PowerShell and Command Prompt):
    - `sirr --version` prints the version.
    - `sirr` lists the commands.
@@ -54,8 +56,9 @@ or the Kaitai compiler installed and, ideally, without network access.
 On the same kind of computer, with the user's normal rights (not as administrator):
 
 1. Double-click `sirr-<version>-windows-x64.msi`. Windows may warn that the publisher is
-   unknown (the MSI is not signed): note what it shows. No administrator prompt appears; a
-   progress bar does, then closes.
+   unknown (the MSI is not signed): note what it shows. No administrator prompt appears.
+   - The wizard shows: a welcome page with SIRR's licence (the whole GNU GPL text, readable,
+     scrollable; Install only after "I accept"), the progress page, and a finish page.
    - Everything of "Installing" above is there: the program folder, the PATH entry, SIRR once
      in "Installed apps" with the version, the Start menu folder, and the extension in VS Code.
    - `%LOCALAPPDATA%\SIRR-setup-<version>` (the MSI's staging folder) is gone.
@@ -65,10 +68,17 @@ On the same kind of computer, with the user's normal rights (not as administrato
 3. The MSI again over that: the same. Then Uninstall of SIRR in "Installed apps": everything
    is gone, as with `install.cmd -Uninstall`.
 4. The MSI, then `msiexec /x sirr-<version>-windows-x64.msi`: everything is gone.
-5. With `sirr run demo --port 5000` running, double-click the MSI: it ends with an error, and
-   the run and the installation are unchanged. `msiexec /i ... /l*v msi.log`: `msi.log` names
-   the run near `WixQuietExec`.
-6. `msiexec /i sirr-<version>-windows-x64.msi /qn` in a terminal: no window, and the same
+5. With `sirr run demo --port 5000` running, double-click the MSI and click Install: before
+   anything changes, a message "SIRR in ... is still in use" names the run (udp/5000: demo)
+   and offers Retry and Cancel. Cancel: the wizard ends saying nothing was changed, and the
+   run goes on. Again, and this time stop the run in its terminal, then Retry: the setup goes
+   on and ends. The same with the MSI's Remove (double-click the installed version's MSI).
+6. As step 5, but `msiexec /i ... /qn /l*v msi.log`: msiexec ends with an error, the run and
+   the installation are unchanged, and `msi.log` names the run near `WixQuietExec`.
+7. Uninstall of SIRR in "Installed apps" while it runs: the window asks
+   "Stop them now? [y/N]"; N says "remove SIRR again (Uninstall of SIRR in Installed apps,
+   or install.cmd -Uninstall)".
+8. `msiexec /i sirr-<version>-windows-x64.msi /qn` in a terminal: no window, and the same
    result as step 1.
 
 ## Using

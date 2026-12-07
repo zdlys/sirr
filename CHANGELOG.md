@@ -14,13 +14,16 @@
   Uninstall there does what `install.cmd -Uninstall` does, also after the zip was deleted: the
   program folder keeps its uninstaller in `setup\`. The Start menu gets a folder SIRR with
   "SIRR Command Prompt" (a Command Prompt where `sirr` works, showing `sirr --help`) and
-  "SIRR User Guide". Updating renews both; uninstalling removes both.
+  "SIRR User Guide" (in Notepad, which every Windows has). Updating renews both; uninstalling
+  removes both. The entry links to the project's page.
 - **Windows MSI installer:** next to the zip there is now `sirr-<version>-windows-x64.msi`, for
   those who install with a double-click or with `msiexec /i ... /qn`. It installs the same
   files into the same folder for the current user, with no administrator rights and no
   network, by running the same installer script as `install.cmd`. Each one replaces an
-  installation made with the other, and "Installed apps" lists SIRR once. The MSI asks
-  nothing: when SIRR still runs, it stops with an error and changes nothing. It is not signed.
+  installation made with the other, and "Installed apps" lists SIRR once. A double-click shows
+  the usual setup wizard: welcome with SIRR's licence, progress, finish. The MSI does not stop
+  SIRR: when SIRR still runs, the wizard names what runs before it changes anything and offers
+  Retry; a silent installation stops with an error and changes nothing. It is not signed.
 
 ## 1.0.7
 

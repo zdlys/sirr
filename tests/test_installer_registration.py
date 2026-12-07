@@ -65,7 +65,9 @@ def test_the_entry_in_installed_apps(script: str) -> None:
     register = _function(script, "Register-Sirr")
     # Made again on every update: no value of an earlier version is left.
     assert register.index("Remove-Item -Path $UninstallKey") < register.index("New-Item -Path $UninstallKey")
-    for value in ('DisplayName = "SIRR"', "DisplayVersion = $Version", "Publisher =",
+    assert '$Website = "https://github.com/zdlys/sirr"' in script
+    for value in ('DisplayName = "SIRR"', "DisplayVersion = $Version", 'Publisher = "SIRR"',
+                  "URLInfoAbout = $Website", "HelpLink = $Website",
                   "InstallLocation = $TargetFull", 'UninstallString = "`"$setup\\uninstall.cmd`""',
                   '$texts["DisplayIcon"] = $icon', "NoModify = 1", "NoRepair = 1",
                   "EstimatedSize = [int][Math]::Ceiling($size / 1KB)", "-PropertyType DWord"):
@@ -78,7 +80,10 @@ def test_the_start_menu_folder(script: str) -> None:
     menu = _function(script, "Add-StartMenu")
     assert '"SIRR Command Prompt.lnk"' in menu and '"SIRR User Guide.lnk"' in menu
     assert '"/k `"set `"PATH=$(Join-Path $TargetFull "bin");%PATH%`" & sirr --help`""' in menu
-    assert 'Join-Path $TargetFull "USER-GUIDE.md"' in menu
+    # Notepad opens the guide on every computer; no Uninstall shortcut (that is in Installed apps).
+    assert '$guide.TargetPath = Join-Path ([Environment]::SystemDirectory) "notepad.exe"' in menu
+    assert '$guide.Arguments = "`"$(Join-Path $TargetFull "USER-GUIDE.md")`""' in menu
+    assert "Uninstall" not in menu
     # A failure warns; SIRR is installed and works without the shortcuts.
     assert "catch {" in menu and "exit" not in menu and "Fail " not in menu
 
@@ -184,11 +189,15 @@ def test_register_and_unregister(script: str, tmp_path: Path) -> None:
     prefix = ('$ErrorActionPreference = "Stop"\n'
               f"$TargetFull = '{target}'\n$Version = '9.9.9'\n$UninstallKey = 'HKCU:\\{key}'\n"
               f"$StartMenu = '{menu}'\n$MsiUpgradeCode = '{{{uuid.uuid4()}}}'\n$MsiTarget = $TargetFull\n"
+              "$Website = 'https://github.com/zdlys/sirr'\n"
               f"$Msi = $false\n{body}\n")
     try:
         result = _powershell(prefix + "Register-Sirr\n$link = (New-Object -ComObject WScript.Shell)"
                              f".CreateShortcut('{menu}\\SIRR Command Prompt.lnk')\n"
-                             "Write-Output $link.TargetPath\nWrite-Output $link.Arguments\nexit 0\n", tmp_path)
+                             "Write-Output $link.TargetPath\nWrite-Output $link.Arguments\n"
+                             "$guide = (New-Object -ComObject WScript.Shell)"
+                             f".CreateShortcut('{menu}\\SIRR User Guide.lnk')\n"
+                             "Write-Output $guide.TargetPath\nWrite-Output $guide.Arguments\nexit 0\n", tmp_path)
         assert result.returncode == 0, result.stdout + result.stderr
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as handle:
             def value(name: str) -> object:
@@ -197,8 +206,10 @@ def test_register_and_unregister(script: str, tmp_path: Path) -> None:
             assert value("UninstallString") == f'"{target}\\setup\\uninstall.cmd"'
             assert value("DisplayIcon") == str(target / "setup" / "sirr.ico")
             assert (value("NoModify"), value("NoRepair")) == (1, 1) and value("EstimatedSize") >= 5
+            assert value("URLInfoAbout") == value("HelpLink") == "https://github.com/zdlys/sirr"
         assert sorted(path.name for path in menu.iterdir()) == ["SIRR Command Prompt.lnk", "SIRR User Guide.lnk"]
-        program, arguments = result.stdout.strip().splitlines()[-2:]
+        program, arguments, editor, guide = result.stdout.strip().splitlines()[-4:]
+        assert editor.lower().endswith("\\notepad.exe") and guide == f'"{target}\\USER-GUIDE.md"'
         assert program.lower().endswith("\\cmd.exe")
         # The shortcut's command line, with /c for /k: sirr is found and shows its help.
         done = subprocess.run(f'"{program}" /c{arguments[2:]}', capture_output=True, text=True, timeout=60,
@@ -255,3 +266,33 @@ def test_uninstall_cmd_runs_install_ps1_from_a_copy_and_removes_the_copy(tmp_pat
     assert not target.exists()  # nothing of the copy kept the folder open
     assert list(temp.iterdir()) == []  # the copy removed itself
     assert "Press any key" in result.stdout
+
+
+def test_the_msi_window_asks_install_ps1_what_runs(script: str) -> None:
+    """-Check: the list of Stop-RunningSirr, in a message with Retry and Cancel; nothing is stopped."""
+    assert "[switch]$Check" in script
+    confirm = _function(script, "Confirm-Closed")
+    assert "$running = @(Get-Running)" in confirm and "Stop-Process" not in confirm and "$InstalledSirr" not in confirm
+    assert ".Popup(($lines -join \"`r`n\"), 0, \"SIRR Setup\", 5 + 48 + 4096)" in confirm
+    assert "if ($answer -ne 4) { return $false }" in confirm  # anything but Retry cancels
+    check = script[script.index("if ($Check) {"):script.index("if ($Uninstall) {")]
+    assert "if (Confirm-Closed) { exit 0 }" in check and "exit 1" in check
+
+
+def test_the_messages_name_each_way_of_starting(script: str) -> None:
+    again = script[script.index('$Again = "run install.cmd again"'):script.index("$Package = $PSScriptRoot")]
+    assert '"remove SIRR again (Uninstall of SIRR in Installed apps, or install.cmd -Uninstall)"' in again
+    assert '"run the MSI installer again"' in again and '"run install.cmd again"' in again
+    assert "run install.cmd -Uninstall again" not in script and "run $Again again" not in script
+    assert 'Fail "cannot remove $path ($_); something still uses it: $Again"' in script
+
+
+@windows_only
+def test_check_passes_when_nothing_runs(tmp_path: Path) -> None:
+    """install.ps1 -Check, as the MSI's window runs it: without SIRR running it asks nothing."""
+    for target in (tmp_path / "missing", tmp_path):
+        result = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(INSTALL_PS1),
+                                 "-Check", "-Target", str(target)], stdin=subprocess.DEVNULL,
+                                capture_output=True, text=True, timeout=120, check=False)
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "Checking whether SIRR runs from" in result.stdout

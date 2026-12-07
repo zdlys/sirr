@@ -36,6 +36,7 @@ jobs:
           $tools = Join-Path $env:USERPROFILE ".dotnet\tools"
           $tools | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
           & (Join-Path $tools "wix.exe") extension add --global WixToolset.Util.wixext/5.0.2
+          & (Join-Path $tools "wix.exe") extension add --global WixToolset.UI.wixext/5.0.2
           & (Join-Path $tools "wix.exe") --version
       - name: Build the MSI
         run: python scripts/build_msi.py --output dist

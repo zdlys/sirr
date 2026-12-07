@@ -8,6 +8,7 @@ Kaitai Struct compiler and Java runtime.
     install.cmd -Uninstall       remove the program (the data folder is kept)
     install.cmd -NoVSCode        do not install (or remove) the VS Code extension
     install.ps1 -Msi             what the MSI installer runs: it asks nothing
+    install.ps1 -Check           what the MSI's window runs first: names SIRR that still runs
 
 The program goes to %LOCALAPPDATA%\Programs\SIRR, and its bin folder is
 added to the user's PATH, so that "sirr" works in every new terminal.
@@ -33,7 +34,8 @@ param(
     [string]$Target = (Join-Path $env:LOCALAPPDATA "Programs\SIRR"),
     [switch]$Uninstall,
     [switch]$NoVSCode,
-    [switch]$Msi
+    [switch]$Msi,
+    [switch]$Check
 )
 $ErrorActionPreference = "Stop"
 if ($Msi) {
@@ -43,6 +45,11 @@ if ($Msi) {
     $env:APPDATA = [Environment]::GetFolderPath("ApplicationData")
     $env:USERPROFILE = [Environment]::GetFolderPath("UserProfile")
 }
+# What to do again after a stop, true for each way this script is started: install.cmd,
+# the MSI installer, or a removal (Uninstall in "Installed apps", install.cmd -Uninstall, msiexec /x).
+$Again = "run install.cmd again"
+if ($Msi) { $Again = "run the MSI installer again" }
+if ($Uninstall.IsPresent) { $Again = "remove SIRR again (Uninstall of SIRR in Installed apps, or install.cmd -Uninstall)" }
 $Package = $PSScriptRoot
 # setup last: it holds the uninstaller, which must stay until everything else is gone.
 $Parts = @("python", "lib", "tools", "launcher", "bin", "setup")
@@ -52,6 +59,7 @@ $StartMenu = Join-Path ([Environment]::GetFolderPath("Programs")) "SIRR"
 # The UpgradeCode of packaging/msi/sirr.wxs, and the folder the MSI installs to.
 $MsiUpgradeCode = "{723BD4DE-4DD9-4E3F-BEF9-6DE9E46E6362}"
 $MsiTarget = Join-Path $env:LOCALAPPDATA "Programs\SIRR"
+$Website = "https://github.com/zdlys/sirr"
 
 function Fail([string]$Message) {
     Write-Host "install: $Message" -ForegroundColor Red
@@ -211,18 +219,26 @@ function Stop-RunningSirr([string]$Purpose, [string]$Again) {
     foreach ($item in $running) { Write-Host "  $($item.Text)" }
     Write-Host ""
     if ($others.Count -gt 0) {
-        Write-Host "Nothing was stopped or changed. Close what the list says, then run $Again again." -ForegroundColor Red
-        if ($stoppable.Count -gt 0) {
-            Write-Host "Runs, sends and replays keep running when VS Code closes; $Again asks then whether to stop them."
+        Write-Host "Nothing was stopped or changed. Close what the list says, then $Again." -ForegroundColor Red
+        if ($stoppable.Count -gt 0 -and -not $Msi) {
+            Write-Host "Runs, sends and replays keep running when VS Code closes; the installer asks then whether to stop them."
         }
         exit 1
     }
     $question = "Stop them now?"
     if ($runs.Count -gt 0) { $question += " A run ends as Ctrl+C would end it: its session is closed and kept." }
     $answer = Read-Answer "$question [y/N]"
-    if ($null -eq $answer) { Write-Host "No one can answer here (no console), so the answer is no." }
+    if ($Msi) {
+        Write-Host "The MSI installer does not stop SIRR, so the answer is no."
+    } elseif ($null -eq $answer) {
+        Write-Host "No one can answer here (no console), so the answer is no."
+    }
     if ($answer -notmatch "^\s*(y|yes)\s*$") {
-        Write-Host "Nothing was stopped or changed. Run $Again again and answer y, or stop them yourself first:" -ForegroundColor Red
+        if ($Msi) {
+            Write-Host "Nothing was stopped or changed. Stop them yourself first, then $Again:" -ForegroundColor Red
+        } else {
+            Write-Host "Nothing was stopped or changed. To go on, $Again and answer y, or stop them yourself first:" -ForegroundColor Red
+        }
         if ($runs.Count -gt 0) {
             Write-Host "  sirr status          lists the runs"
             Write-Host "  sirr stop --all      stops every run (its session is closed and kept)"
@@ -256,7 +272,7 @@ function Stop-RunningSirr([string]$Purpose, [string]$Again) {
         Write-Host "install: these did not stop within $StopWaitSeconds s, so nothing was changed:" -ForegroundColor Red
         foreach ($item in $left) { Write-Host "  $($item.Text)" }
         Write-Host "Run `"sirr status`" to see what still runs. Stop a run with Ctrl+C in its terminal or with"
-        Write-Host "Stop in VS Code (then close VS Code), wait until it has ended, then run $Again again."
+        Write-Host "Stop in VS Code (then close VS Code), wait until it has ended, then $Again."
         exit 1
     }
     Write-Host "Stopped."
@@ -301,7 +317,7 @@ function Install-Extension {
     $code = Find-VSCode
     if (-not $code) {
         Write-Host "VS Code extension: VS Code was not found, so the extension was not installed."
-        Write-Host "  After you install VS Code, run install.cmd again, or: $later"
+        Write-Host "  After you install VS Code, $Again, or: $later"
         return
     }
     Write-Host "VS Code extension: installing $($source.Name)..."
@@ -346,8 +362,10 @@ function Add-StartMenu {
         $icon = Join-Path $TargetFull "setup\sirr.ico"
         if (Test-Path $icon) { $prompt.IconLocation = "$icon,0" }
         $prompt.Save()
+        # Notepad opens it on every computer; a .md file may have no program to open it.
         $guide = $shell.CreateShortcut((Join-Path $StartMenu "SIRR User Guide.lnk"))
-        $guide.TargetPath = Join-Path $TargetFull "USER-GUIDE.md"
+        $guide.TargetPath = Join-Path ([Environment]::SystemDirectory) "notepad.exe"
+        $guide.Arguments = "`"$(Join-Path $TargetFull "USER-GUIDE.md")`""
         $guide.Description = "The SIRR user guide"
         $guide.Save()
     } catch {
@@ -390,7 +408,8 @@ function Register-Sirr {
     $size = (Get-ChildItem -LiteralPath $TargetFull -Recurse -Force -File -ErrorAction SilentlyContinue |
              Measure-Object -Property Length -Sum).Sum
     $texts = [ordered]@{ DisplayName = "SIRR"; DisplayVersion = $Version; Publisher = "SIRR"
-                         InstallLocation = $TargetFull; UninstallString = "`"$setup\uninstall.cmd`"" }
+                         InstallLocation = $TargetFull; UninstallString = "`"$setup\uninstall.cmd`""
+                         URLInfoAbout = $Website; HelpLink = $Website }
     $icon = Join-Path $setup "sirr.ico"
     if (Test-Path $icon) { $texts["DisplayIcon"] = $icon }
     foreach ($name in $texts.Keys) {
@@ -414,14 +433,40 @@ function Unregister-Sirr {
     Remove-MsiInstallations
 }
 
+function Confirm-Closed {
+    # For the MSI's window, before it changes anything: what runs from the program folder (the
+    # list of Stop-RunningSirr), in a message that offers Retry. Nothing is stopped. True when
+    # nothing runs (any more); false when the user cancels.
+    while ($true) {
+        if (-not (Test-Path $TargetFull)) { return $true }
+        $running = @(Get-Running)
+        if ($running.Count -eq 0) { return $true }
+        $lines = @("SIRR in $TargetFull is still in use, so the setup cannot go on:", "")
+        $lines += @($running | ForEach-Object { "    $($_.Text)" })
+        $lines += @("", "Close them: stop the runs with ""sirr stop --all"" (each session is closed and kept),",
+                    "end sends and replays, and close every VS Code window. Then click Retry.",
+                    "Cancel ends the setup; nothing was changed.")
+        # 5: Retry and Cancel, 48: a warning, 4096: in front of the setup window. 4 is Retry.
+        $answer = (New-Object -ComObject WScript.Shell).Popup(($lines -join "`r`n"), 0, "SIRR Setup", 5 + 48 + 4096)
+        if ($answer -ne 4) { return $false }
+    }
+}
+
+if ($Check) {
+    Write-Host "Checking whether SIRR runs from $TargetFull..."
+    if (Confirm-Closed) { exit 0 }
+    Write-Host "SIRR still runs from $TargetFull; the setup was cancelled, nothing was changed."
+    exit 1
+}
+
 if ($Uninstall) {
-    Stop-RunningSirr "removed" "install.cmd -Uninstall"
+    Stop-RunningSirr "removed" $Again
     Set-UserPath @(Get-UserPath | Where-Object { $_ -ne $Bin })
     foreach ($part in $Parts) {
         $path = Join-Path $Target $part
         if (Test-Path $path) {
             try { Remove-Item -Recurse -Force $path }
-            catch { Fail "cannot remove $path ($_); something still uses it: run install.cmd -Uninstall again" }
+            catch { Fail "cannot remove $path ($_); something still uses it: $Again" }
         }
     }
     Remove-Extension
@@ -445,7 +490,7 @@ foreach ($part in @("python", "lib", "tools", "launcher", "setup")) {
 $Version = (Get-Content (Join-Path $Package "VERSION") -Raw).Trim()
 $Updating = Test-Path (Join-Path $Target "python\python.exe")
 Write-Host ("{0} SIRR {1} in {2}" -f ($(if ($Updating) { "Updating" } else { "Installing" }), $Version, $Target))
-Stop-RunningSirr "updated" "install.cmd"
+Stop-RunningSirr "updated" $Again
 
 # Replace the program files; nothing else in the folder is touched.
 New-Item -ItemType Directory -Force -Path $Target | Out-Null
@@ -453,7 +498,7 @@ foreach ($part in $Parts) {
     $path = Join-Path $Target $part
     if (Test-Path $path) {
         try { Remove-Item -Recurse -Force $path }
-        catch { Fail "cannot replace $path ($_); something still uses it: run install.cmd again" }
+        catch { Fail "cannot replace $path ($_); something still uses it: $Again" }
     }
 }
 foreach ($part in @("python", "lib", "tools", "launcher", "setup")) {
