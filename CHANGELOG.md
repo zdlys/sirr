@@ -2,6 +2,29 @@
 
 ## Not released yet
 
+- **Windows package:** the zip now holds the VS Code extension (`sirr-<version>.vsix`), and
+  `install.cmd` installs it when VS Code is on the computer, so that one download installs
+  both and their versions agree. Without VS Code the extension is skipped and its file is kept
+  in the program folder. `install.cmd -Uninstall` also removes the extension, and the files
+  `VERSION`, `USER-GUIDE.md` and `CHANGELOG.md`, so that the program folder goes away.
+  `install.cmd -NoVSCode` leaves VS Code alone.
+- **Windows package:** SIRR was not listed in Windows' "Installed apps" and had no Start menu
+  entry; it was removed only with `install.cmd -Uninstall` from the extracted zip. Now
+  `install.cmd` lists it in "Installed apps" (for the current user, with its version), and
+  Uninstall there does what `install.cmd -Uninstall` does, also after the zip was deleted: the
+  program folder keeps its uninstaller in `setup\`. The Start menu gets a folder SIRR with
+  "SIRR Command Prompt" (a Command Prompt where `sirr` works, showing `sirr --help`) and
+  "SIRR User Guide" (in Notepad, which every Windows has). Updating renews both; uninstalling
+  removes both. The entry links to the project's page.
+- **Windows MSI installer:** next to the zip there is now `sirr-<version>-windows-x64.msi`, for
+  those who install with a double-click or with `msiexec /i ... /qn`. It installs the same
+  files into the same folder for the current user, with no administrator rights and no
+  network, by running the same installer script as `install.cmd`. Each one replaces an
+  installation made with the other, and "Installed apps" lists SIRR once. A double-click shows
+  the usual setup wizard: welcome with SIRR's licence, progress, finish. The MSI does not stop
+  SIRR: when SIRR still runs, the wizard names what runs before it changes anything and offers
+  Retry; a silent installation stops with an error and changes nothing. It is not signed.
+
 - **Terminal, anomaly view (`a`, `sirr review`):** a message looked different there than in the
   live view: a bytes field such as `magic` was `'444d'` instead of `44 4d`, and structures had no
   type name (`Header`, `Sample`, `StatusFlags`). The anomaly view now shows the message as the live

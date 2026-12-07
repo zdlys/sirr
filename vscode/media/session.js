@@ -935,7 +935,8 @@ if (typeof acquireVsCodeApi === "function") (function page() {
     if (summary.parts) S.parts = (summary.partsFrom || 0) + summary.parts.length;
     const dropsChanged = takeDrops(S, summary);
     if (a.more) {  // drawn when the last part comes; the first load says how far it is
-      if (first) $("bar").innerHTML = `<span class="mut">${esc(loadingText(S.count, a.count))}</span>`;
+      // S.barHtml: what drawBar wrote last is not in the bar any more, so that it writes the bar again
+      if (first) { $("bar").innerHTML = `<span class="mut">${esc(loadingText(S.count, a.count))}</span>`; S.barHtml = ""; }
       return;
     }
     const quiet = !first && !a.reset && !removed && !S.error && S.running && S.count === before && !dropsChanged;

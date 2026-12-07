@@ -61,14 +61,48 @@ Self-test passed.
 ```
 
 Then **open a new terminal** (Windows Terminal, PowerShell or Command Prompt;
-an old one does not know the new PATH yet).
+an old one does not know the new PATH yet), or start **SIRR Command Prompt** in the
+Start menu: a Command Prompt where `sirr` works, which shows `sirr --help` first. The
+Start menu folder SIRR also has **SIRR User Guide**, this guide in Notepad. SIRR is listed in
+Windows' "Installed apps" (Settings → Apps), with its version.
+
+The package also holds the SIRR extension for VS Code (`sirr-<version>.vsix`). When VS Code
+is on the computer, the installer installs the extension too, and says so:
+`VS Code extension: installed.` Without VS Code it skips the extension and keeps the file in
+the program folder; after you install VS Code, run `install.cmd` again. `install.cmd -NoVSCode`
+leaves VS Code alone.
 
 - **Updating:** run the new package's `install.cmd`. Your protocols, rules and
   recordings are not touched. If SIRR still runs (runs, sends and replays that VS Code
   started keep running after VS Code closes), the installer lists them and asks
   whether to stop them (`[y/N]`): `y` stops them (each session is closed and kept)
   and updates; Enter changes nothing. Close VS Code before updating.
-- **Removing:** `install.cmd -Uninstall`. The data folder stays.
+- **Removing:** Uninstall of SIRR in "Installed apps", or `install.cmd -Uninstall`: both do
+  the same. A window opens; it asks the same question when SIRR still runs, removes the
+  program, its PATH entry, its Start menu folder and the SIRR extension from VS Code (not
+  with `install.cmd -Uninstall -NoVSCode`), and waits for a key. The data folder stays.
+
+### On Windows, with the MSI installer
+
+Instead of the zip, you can use `sirr-<version>-windows-x64.msi`: double-click it. It
+installs the same program into the same folder, with the same steps (PATH, self-test, VS Code
+extension, "Installed apps", Start menu), and needs no administrator rights or network either.
+It shows the usual setup wizard: a welcome page with SIRR's licence (GNU GPL, version 3 or
+later), progress, and a finish page. Then open **SIRR Command Prompt** in the Start menu. To
+install without any window: `msiexec /i sirr-<version>-windows-x64.msi /qn`.
+
+- The MSI does not stop SIRR. If SIRR still runs (a run, send or replay, or VS Code with SIRR
+  open), the wizard says so before it changes anything: a message lists what runs. Close it
+  (`sirr stop --all` stops every run, each session is closed and kept; close every VS Code
+  window), then click **Retry**. **Cancel** ends the setup with nothing changed.
+- Without a window (`/qn`) nobody can be asked: the MSI stops with an error and changes
+  nothing. To see why an MSI failed: `msiexec /i sirr-<version>-windows-x64.msi /qn /l*v msi.log`,
+  then look for `WixQuietExec` in `msi.log`; the installer's lines are there.
+- **Updating:** a newer MSI, or the zip's `install.cmd`: each one replaces what the other
+  installed. "Installed apps" lists SIRR once, whichever you used last.
+- **Removing:** Uninstall of SIRR in "Installed apps", as above. Double-clicking the MSI of the
+  installed version offers Repair and Remove too.
+- Windows may warn that the publisher is unknown: the MSI is not signed.
 
 ### On a developer machine
 

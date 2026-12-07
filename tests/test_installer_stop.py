@@ -43,11 +43,11 @@ def test_script_is_ascii(script: str) -> None:
 
 
 def test_running_sirr_is_checked_before_files_are_replaced_or_removed(script: str) -> None:
-    update = script.index('Stop-RunningSirr "updated" "install.cmd"')
+    update = script.index('Stop-RunningSirr "updated" $Again')
     assert update < script.index("# Replace the program files")
     assert update < script.index("Remove-Item -Recurse -Force $path", update)
     uninstall = script.index("if ($Uninstall) {")
-    removal = script.index('Stop-RunningSirr "removed" "install.cmd -Uninstall"')
+    removal = script.index('Stop-RunningSirr "removed" $Again')
     assert uninstall < removal < script.index("Remove-Item -Recurse -Force $path", uninstall)
 
 
@@ -78,7 +78,9 @@ def test_it_asks_before_stopping_and_no_is_the_default(script: str) -> None:
     no = stop.index("if ($answer -notmatch")
     assert ask < no < stop.index("stop --port") and no < stop.index("Stop-Process")
     no_branch = stop[no:stop.index('Write-Host "Stopping..."')]
-    assert "Nothing was stopped or changed. Run $Again again and answer y, or stop them yourself first:" in no_branch
+    assert ("Nothing was stopped or changed. To go on, $Again and answer y, or stop them yourself first:"
+            in no_branch)
+    assert "Nothing was stopped or changed. Stop them yourself first, then ${Again}:" in no_branch  # the MSI
     assert "sirr status" in no_branch and "sirr stop --all" in no_branch and "exit 1" in no_branch
     assert "Stop-Process" not in no_branch and "stop --" not in no_branch.replace("sirr stop --all", "")
 
@@ -88,7 +90,9 @@ def test_without_a_console_the_answer_is_no(script: str) -> None:
     assert "[Console]::IsInputRedirected" in answer and "[Environment]::UserInteractive" in answer
     assert answer.count("return $null") == 2  # no console, and Read-Host failing (-NonInteractive)
     stop = _function(script, "Stop-RunningSirr")
-    assert 'if ($null -eq $answer) { Write-Host "No one can answer here (no console), so the answer is no." }' in stop
+    assert ('} elseif ($null -eq $answer) {\n        Write-Host "No one can answer here (no console), so the answer is no."'
+            in stop)
+    assert 'Write-Host "The MSI installer does not stop SIRR, so the answer is no."' in stop
 
 
 def test_yes_stops_waits_with_a_timeout_and_says_what_is_left(script: str) -> None:
@@ -108,7 +112,7 @@ def test_vs_code_and_other_programs_are_named_and_never_stopped(script: str) -> 
     assert '$words -match "--serve" -and $process.ParentName -like "Code*"' in running
     stop = _function(script, "Stop-RunningSirr")
     others = stop[stop.index("if ($others.Count -gt 0) {"):stop.index("Read-Answer")]
-    assert "Nothing was stopped or changed. Close what the list says, then run $Again again." in others
+    assert "Nothing was stopped or changed. Close what the list says, then $Again." in others
     assert "exit 1" in others  # before the question: nothing is stopped while VS Code is open
 
 
@@ -236,4 +240,5 @@ def test_the_powershell_script_does_not_wait_itself(script: str) -> None:
     # The pause is install.cmd's, after success and failure alike: never two.
     assert "pause" not in script.lower()
     assert script.count("Read-Host") == 1  # the stop question only
+    assert "Read-Host" not in script[script.index("function Find-VSCode"):]  # the extension asks nothing
     assert script.rstrip().endswith('Write-Host "The user guide is $Target\\USER-GUIDE.md."')
