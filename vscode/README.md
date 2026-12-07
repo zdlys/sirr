@@ -168,7 +168,9 @@ the trash (Move to trash…).
   its sessions. Keys: ↑ ↓ PgUp PgDn Home End move in the list (End follows
   again while live); `n` / `N` the next / the previous row with a warning, an error or an
   unmatched message; `g` goes to a time of day (`09:12:14`), `+5` / `-5` rows or `+10s` /
-  `-10s` from the selected row; `?` the list of the keys. Each column shows its message's fields as a
+  `-10s` from the selected row; `s` (New session) and `r` (Reset) on every port a live Together view
+  shows (D-57: `r` asks once and names each port and its sessions; if one port cannot start its
+  next session, nothing goes to the trash and a warning names that port); `?` the list of the keys. Each column shows its message's fields as a
   tree, as the session tab's message panel (⌄ / › on structures and arrays, the values on the
   right; the first level open). The tree has one fold state for all columns: a click on a node
   folds or unfolds it, by its path, in every column, so the sessions stay side by side line for
@@ -305,8 +307,9 @@ the trash (Move to trash…).
   asks, stops the background run (every port of its process) and starts the same command in a
   terminal (the terminal screen; a new session).
 - **Rules files and Problems.** A rules file under a protocol opens in the editor. Each save
-  runs `sirr rules check PROTOCOL --rules NAME --json`; its problems appear in the Problems
-  view under the word that is wrong (cleared when the check passes). A hover on a field
+  runs `sirr rules check PROTOCOL --rules NAME --json`; every problem of the file appears in
+  the Problems view under the word that is wrong, or on the line of the key it is about
+  (cleared when the check passes). A hover on a field
   shows its type and values from the protocol's schema (`/api/schema`); completion offers
   the field paths, enum values and the keys of a rule; Ctrl+. changes a misspelt field to
   the one SIRR suggests; above each rule a CodeLens counts its warnings in the protocol's
@@ -482,9 +485,13 @@ file icon theme has none of its own (Material Icon Theme, for example, has none 
 
 The secondary side bar shows only extra information (D-34): for the active session tab,
 **Bytes** (the hex dump of the selected message, above), **Rule hits** (every rule broken in the
-session, its count first (`172 · field · message`), most first, live while it records; a click shows only that rule's messages
+session, one row for each section of its rules file, named as the file writes it, its count first
+(`2,834 · status.active #working`), most first, live while it records; the tooltip has its
+condition and what it checks; a click shows only that rule's messages
 in the tab, the chip `rule: …` there, Esc or ✕ ends it; the rule that filters is marked; its
-right-click: Open the rule in the rules file) and under it **Session** (collapsed at first: open it when you need it), with only
+right-click: Open the rule in the rules file. Two sections with the same field and the same
+condition, which differ only by their label or by an index, are one row, as the CodeLens of
+the rules file counts them) and under it **Session** (collapsed at first: open it when you need it), with only
 what the tab bar does not show: started and ended (`Nov 24 14:29`; the full time
 in the tooltip), the rules file (a click opens it, as Add a rule finds it), the parser and the
 command (a click copies it). The name, the state, the counts and the saved line are in the tab

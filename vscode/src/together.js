@@ -172,6 +172,13 @@ class TogetherTabs {
         if (text) web.postMessage({ type: "goto", text });
         return;
       }
+      // D-57 (#5): s and r of a live tab, on every port it shows (commands.js switchTogether)
+      if (m.type === "key" && (m.key === "s" || m.key === "r")) {
+        if (!this.live.has(key)) { vscode.window.showInformationMessage("SIRR: this Together tab is not live. New session (s) and Reset (r) work in a live view."); return; }
+        const together = { sessions: (Array.isArray(m.sessions) ? m.sessions : []).map(s => ({ path: String(s.path), count: Number(s.count), running: Boolean(s.running) })) };
+        vscode.commands.executeCommand(m.key === "s" ? "sirr.session.save" : "sirr.session.reset", { together }).then(undefined, () => {});
+        return;
+      }
       if (m.type === "ended") { this.live.delete(key); panel.title = shown.title.replace(" · live", ""); panel.iconPath = iconUris(vscode, this.context.extensionUri, "session"); }
     });
   }

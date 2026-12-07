@@ -4,6 +4,16 @@
 
 - Live Together tab: `End` and "↓ latest" select the last row and follow again at once, also when no new message comes (#6).
 
+- A session tab opens an ended session of more than 100,000 messages whole (it stopped at #100,000 or stayed empty); the bar says how far the load is. Together gets all messages of its ended sessions too (#7).
+- Rule hits has one row for each rule of the rules file (a section), not one for each warning text; the line in the tab counts rules the same way, and is not left behind when a recorded session ends (#10).
+
+- Live Together tab: `s` (New session) and `r` (Reset) act on every port the tab shows; `r` asks once, naming each port, and moves nothing to the trash when one port cannot switch (#5).
+
+- Problems of a rules file: every problem of the file at each save (before, often only the first),
+  each on the line of the key it is about, else of its section.
+
+- A session tab opens an ended session of more than 100,000 messages whole (it stopped at #100,000 or stayed empty); the bar says how far the load is. Together gets all messages of its ended sessions too (#7).
+
 ## 1.0.7
 
 - No change in the extension; it is licensed under the GNU General Public License, version 3 or later.

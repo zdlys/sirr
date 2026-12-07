@@ -1119,37 +1119,100 @@ function sessionSwitchText(answer, action) {
     : `Kept ${names} (${messages}). The next session started`;
 }
 
+/* D-57 (#5): s and r of a live Together tab act on every port the tab shows. */
+
+/** The ports of a live Together tab for s and r, in the order of its sessions. `sessions`: the
+    tab's sessions ({path, count, running}); `running`: the runs of /api/running. A port acts when
+    a session of the tab on it is recorded now and something listens on it: {port, sessions (the
+    tab's), runs (every run on the port: a switch ends them all)}. `stopped`: the ports of the tab
+    where nothing is recorded now; their sessions stay as they are. Pure. */
+function togetherPorts(sessions, running) {
+  const order = [], byPort = new Map();
+  for (const s of sessions || []) {
+    const port = portOfRun(String(s && s.path).split("/")[0]);
+    if (port === null) continue;
+    if (!byPort.has(port)) { byPort.set(port, []); order.push(port); }
+    byPort.get(port).push(s);
+  }
+  const runsOn = port => (running || []).filter(r => Number(r.port) === port).map(r => String(r.name));
+  const live = port => byPort.get(port).some(s => s.running) && runsOn(port).length > 0;
+  return { ports: order.filter(live).map(port => ({ port, sessions: byPort.get(port).filter(s => s.running), runs: runsOn(port) })),
+           stopped: order.filter(port => !live(port)) };
+}
+
+/** The question of r in a live Together tab (`plan` of togetherPorts): each port with its sessions
+    and the other runs that end with them, the ports left out, what runs. Pure. */
+function togetherResetQuestion(plan) {
+  const count = n => Number.isFinite(n) ? ` (${n.toLocaleString("en-US")} ${n === 1 ? "message" : "messages"})` : "";
+  const lines = plan.ports.map(p => {
+    const shown = new Set(p.sessions.map(s => String(s.path).split("/")[0]));
+    const others = p.runs.filter(name => !shown.has(name) && !BARE_RUN.test(name));
+    const also = [...others, ...(p.runs.some(name => BARE_RUN.test(name) && !shown.has(name)) ? ["its unmatched session"] : [])];
+    return `udp/${p.port}: ${p.sessions.map(s => `${s.path}${count(s.count)}`).join(", ")}${also.length ? `; also ${andList(also)}` : ""}`;
+  });
+  const stopped = plan.stopped.length ? `\n${andList(plan.stopped.map(port => `udp/${port}`))}: nothing is recorded now; ${plan.stopped.length === 1 ? "its session stays" : "their sessions stay"}.` : "";
+  const ports = andList(plan.ports.map(p => `udp/${p.port}`));
+  return { message: `Discard the sessions of ${ports}?`,
+           detail: `${lines.join("\n")}${stopped}\n\nThey go to the trash (the data folder's .trash) and the next sessions start. Reception goes on. ` +
+             `First every port starts its next session; only when every port did, the ended sessions go to the trash. If one port cannot, nothing goes to the trash.` +
+             `\n\nruns: ${plan.ports.map(p => `sirr session save --port ${p.port}`).join("; ")}; then sirr session delete RUN/SESSION --yes for each ended session`,
+           button: "Move to trash" };
+}
+
+/** Whether every port started its next session (`results`: {port, answer} or {port, error}). Pure. */
+function togetherSwitched(results) {
+  return (results || []).every(r => r.answer && r.answer.ok !== false && !(r.answer.runs || []).some(row => row && row.problem));
+}
+
+/** What s or r of a live Together tab did, for the status bar (and a warning when not `ok`).
+    `plan`: togetherPorts; `results`: each port's answer of /api/session-save or its error;
+    `kept`: after r, the ended sessions that could not go to the trash ({path, error}). Pure. */
+function togetherSwitchText(action, plan, results, kept = []) {
+  const failed = results.filter(r => !togetherSwitched([r]));
+  const switched = results.filter(r => togetherSwitched([r]));
+  const reason = r => r.error || ((r.answer && r.answer.runs) || []).filter(row => row && row.problem).map(row => row.problem).join("; ") || "no answer";
+  const left = plan.stopped.length ? `. ${andList(plan.stopped.map(port => `udp/${port}`))}: nothing is recorded now; left as ${plan.stopped.length === 1 ? "it is" : "they are"}` : "";
+  const ports = list => andList(list.map(r => `udp/${r.port}`));
+  if (failed.length) {
+    const why = failed.map(r => `udp/${r.port} could not start its next session: ${reason(r)}`).join("; ");
+    const others = switched.length ? `; ${ports(switched)} started ${switched.length === 1 ? "its" : "their"} next session and kept the ended one` : "";
+    return { ok: false, text: action === "reset" ? `Reset stopped: ${why}. Nothing was moved to the trash${others}${left}` : `${why}${switched.length ? `; ${ports(switched)}: the next session started` : ""}${left}` };
+  }
+  const runs = results.flatMap(r => (r.answer && r.answer.runs) || []);
+  const moved = runs.filter(row => !kept.some(k => k.path === row.ended));
+  const done = `${ports(results)}: ${kept.length && !moved.some(row => row.ended && !row.removed) ? "The next session started" : sessionSwitchText({ runs: moved }, action)}`;
+  if (!kept.length) return { ok: true, text: `${done}${left}` };
+  return { ok: false, text: `${done}. Not moved to the trash (kept): ${kept.map(k => `${k.path}: ${k.error}`).join("; ")}${left}` };
+}
+
 /** The rows of the Rule hits view in SIRR Details: for the active session tab (`state`: its last
-    "hits" message: hits most first, info {rules, more, other}, rule: the rule that filters the
-    tab, noRules) every rule with its count, in the texts and order of the list the tab had; the
-    rule that filters is marked (its icon and "only these in the tab"); a rule's label starts with
-    its count (the view is narrow); the rules not listed in
-    one row at the end. No rule broken: one row as the tab says it; no session tab: one row that
-    says so. `hit`: the rule a click filters by (null: no click). Pure. */
+    "hits" message: sections, one for each rule of the rules file, most hits first (ruleSections
+    of media/session.js: field, when, count, name, checks); rule: the section that filters the
+    tab ({field, when}); noRules) every rule with its count. #10: one row for each section, not
+    one for each warning text (the text holds the value). The rule that filters is marked (its
+    icon and "only these in the tab"); a rule's label starts with its count (the view is narrow);
+    its condition and checks are in the tooltip. No rule broken: one row as the tab says it; no
+    session tab: one row that says so. `hit`: the section a click filters by ({label, field,
+    when}; null: no click). Pure. */
 function ruleHitsRows(state) {
   if (!state) {
     return [{ label: "No session tab is active", description: "", tooltip: "Open a session (Recordings, or a port that listens in Monitor): its rule hits show here.",
               icon: null, hit: null, context: "" }];
   }
-  const hits = state.hits || [], info = state.info || {};
-  const rules = Number.isFinite(info.rules) ? info.rules : hits.length;
-  if (!hits.length && !(rules > 0)) {
+  const sections = state.sections || [];
+  if (!sections.length) {
     return [{ label: state.noRules ? "No rules were active." : "No rule was broken.", description: "", tooltip: "", icon: null, hit: null, context: "" }];
   }
-  const rows = hits.map(h => {
-    const on = state.rule === h.id, count = (Number(h.count) || 0).toLocaleString("en-US");
+  const generic = path => String(path).replace(/\[\d+\]/g, "[*]"), chosen = state.rule || null;
+  return sections.map(s => {
+    const when = s.when || null, count = (Number(s.count) || 0).toLocaleString("en-US");
+    const on = Boolean(chosen && generic(chosen.field) === generic(s.field) && (chosen.when || null) === when);
+    const about = [when ? `when ${when}` : "", ...(s.checks || [])].filter(Boolean).join("\n");
     // the count first: the view is narrow, and the end of a long label is cut off
-    return { label: `${count} · ${h.field} · ${h.message}`, description: on ? "only these in the tab" : "",
-             tooltip: `${h.id}: ${count} hits\nClick: ${on ? "all messages again" : "only these messages"} in the session tab`,
-             icon: on ? "eye" : "warning", hit: h.id, field: h.field, message: h.message, on, context: "rule-hit" };
+    return { label: `${count} · ${s.name}`, description: on ? "only these in the tab" : "",
+             tooltip: `${s.name}: ${count} hits${about ? `\n${about}` : ""}\nClick: ${on ? "all messages again" : "only these messages"} in the session tab`,
+             icon: on ? "eye" : "warning", hit: { label: s.name, field: s.field, when: when || "" }, field: s.field, when, on, context: "rule-hit" };
   });
-  const unlisted = rules - hits.length, more = (Number(info.more) || 0) + (Number(info.other) || 0);
-  if (unlisted > 0 || info.other) {
-    const text = `${unlisted > 0 ? `${unlisted.toLocaleString("en-US")} more rules` : "More rules"} with ${more.toLocaleString("en-US")} hits are not listed` +
-      `${info.other ? ` (over 10,000 rules: ${Number(info.other).toLocaleString("en-US")} hits counted by field only)` : ""}. The Anomalies filter shows their messages.`;
-    rows.push({ label: text, description: "", tooltip: text, icon: null, hit: null, context: "" });
-  }
-  return rows;
 }
 
 /** The information message when a stop stopped nothing (/api/stop answered `asked: []`, "nothing
@@ -1180,7 +1243,8 @@ function replayLabel(send, now = new Date()) {
   return `replay ${what}${range}${to}`;
 }
 
-Object.assign(module.exports, { resetQuestion, sessionMoves, sessionSwitchText, stopNothingText, addedText, replayLabel, ruleHitsRows });
+Object.assign(module.exports, { resetQuestion, sessionMoves, sessionSwitchText, togetherPorts, togetherResetQuestion, togetherSwitched,
+                                togetherSwitchText, stopNothingText, addedText, replayLabel, ruleHitsRows });
 
 /* D-41 point 4, D-45 point 1: the events of Go to (g), from
    /api/events: the changes of enum and boolean fields, every message with warnings, the gaps in

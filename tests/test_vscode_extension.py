@@ -688,6 +688,9 @@ print(JSON.stringify({
   versio: L.locateProblem(lines, 3, "when: header.versio: no such field in the schema (did you mean header.version?)"),
   runing: L.locateProblem(lines, 3, "when: status.mode: 'runing' is not a value of enum operating_mode (idle, standby, running, fault)"),
   other: L.locateProblem(lines, 3, "min/max need a number"),
+  // #9: a problem of one key is on that key's line; a when problem on the when line still finds its word
+  key: L.locateProblem(lines, 1, "'idle' is not true or false"),
+  versioAtWhen: L.locateProblem(lines, 4, "when: header.versio: no such field in the schema (did you mean header.version?)"),
   ctx: [L.completionContext(lines, 0, 5), L.completionContext(["[a]", "when = status.mode == ru"], 1, 24),
         L.completionContext(["[a]", "when = status.mode in (idle, st"], 1, 31), L.completionContext(["[a]", "when = status.mode == idle and hea"], 1, 34),
         L.completionContext(["[a]", "ma"], 1, 2), L.completionContext(["; x"], 0, 3)],
@@ -705,6 +708,8 @@ print(JSON.stringify({
     assert got["versio"] == {"line": 4, "start": 33, "end": 46, "replacement": "header.version"}
     assert got["runing"] == {"line": 4, "start": 22, "end": 28, "replacement": None}
     assert got["other"]["line"] == 3 and got["other"]["replacement"] is None
+    assert got["key"] == {"line": 1, "start": 0, "end": 15, "replacement": None}
+    assert got["versioAtWhen"] == got["versio"]
     assert got["ctx"] == [{"kind": "path"}, {"kind": "value", "path": "status.mode"}, {"kind": "value", "path": "status.mode"},
                           {"kind": "path"}, {"kind": "key"}, {"kind": None}]
     assert got["hits"] == [2, 1, 0]
@@ -960,7 +965,7 @@ function random(seed) { let x = seed >>> 0 || 1; return () => { x ^= x << 13; x 
 /* The server: data files of messages (each message a unique time); the oldest file may be
    removed (the messages are numbered again). Its answer is the one of src/sirr/report/looks.py
    (plan): a JSON line, then the index columns of each look. */
-function Server() { this.files = [{ number: 1, ts: [] }]; this.next = 1000; }
+function Server() { this.files = [{ number: 1, ts: [] }]; this.next = 1000; this.running = true; }
 Server.prototype.grow = function (k) {
   for (let i = 0; i < k; i++) {
     let last = this.files[this.files.length - 1];
@@ -979,7 +984,7 @@ Server.prototype.answer = function (looks, budget) {
     budget -= end - have;
     const n = end - have, blob = new ArrayBuffer(13 * n), ts = new Float64Array(blob, 0, n), len = new Uint32Array(blob, 8 * n, n), st = new Uint8Array(blob, 12 * n, n);
     for (let i = 0; i < n; i++) { ts[i] = all[have + i]; len[i] = all[have + i] % 1000; st[i] = all[have + i] % 4; }
-    heads.push({ path: look.path, first, reset, count, from: have, to: end, more: end < count, index: 13 * n, session: { running: true } });
+    heads.push({ path: look.path, first, reset, count, from: have, to: end, more: end < count, index: 13 * n, session: { running: this.running } });
     blobs.push(new Uint8Array(blob));
   }
   const text = JSON.stringify({ looks: heads }), size = text.length + 1 + blobs.reduce((a, b) => a + b.length, 0);
@@ -1000,7 +1005,7 @@ function run(seed, tabs) {
   let now = 0, events = [], failures = [];
   const at = (time, what) => events.push({ time, what, order: events.length });
   const views = Array.from({ length: tabs }, (_, k) => ({ k, L: M.liveLooker(), S: { path: "p" + k, count: 0, first: null, ts: new Float64Array(0), length: new Uint32Array(0), status: new Uint8Array(0) },
-                                                    timer: null, watchdog: null, start: 0, sentHidden: 0, used: 0, stale: 0 }));
+                                                    timer: null, watchdog: null, start: 0, sentHidden: 0, used: 0, stale: 0, running: true, loaded: false }));
   function want(v) {
     if (v.timer) { v.timer.cancelled = true; v.timer = null; }
     if (!M.liveMay(v.L, now)) return;
@@ -1020,13 +1025,18 @@ function run(seed, tabs) {
       let atOnce = false;
       if (M.liveFresh(v.L, sent, v.S.path, v.S.count, v.S.first)) {
         M.takeIndex(v.S, a, index); v.used++; atOnce = a.more;
+        v.running = a.session.running; if (!a.more) v.loaded = true;
         check(v, "after an answer");
       } else v.stale++;
-      if (no === v.L.no) { v.watchdog.cancelled = true; schedule(v, M.liveDone(v.L, no) || atOnce); }
+      if (no === v.L.no) { v.watchdog.cancelled = true; schedule(v, M.liveDone(v.L, no) || atOnce, atOnce); }
     });
   }
-  function schedule(v, atOnce) {
+  // As media/session.js: the next look while the session is recorded, or the rest of an index
+  // in parts (also of a session that has ended); a tab shown again looks while it is recorded or
+  // has not got its whole index yet.
+  function schedule(v, atOnce, more) {
     if (v.timer) v.timer.cancelled = true;
+    if (!M.liveAgain(v.running, more)) return;
     if (atOnce) { want(v); return; }
     v.timer = { cancelled: false }; const t = v.timer;
     at(Math.max(now + 10, v.start + 80), () => { if (!t.cancelled) want(v); });
@@ -1046,9 +1056,11 @@ function run(seed, tabs) {
   for (let time = 0; time < 20000; time += 7) {
     at(time, () => server.grow(rnd() < 0.1 ? Math.floor(rnd() * 9) : 0));  // about 60 messages a second
     if (rnd() < 0.004) at(time, () => { server.removeOldest(); server.grow(30 + Math.floor(rnd() * 40)); });  // grows by more than it lost
-    if (rnd() < 0.02) { const v = views[Math.floor(rnd() * tabs)]; at(time, () => { if (M.liveShown(v.L, !v.L.visible)) want(v); }); }
+    if (rnd() < 0.02) { const v = views[Math.floor(rnd() * tabs)]; at(time, () => { if (M.liveShown(v.L, !v.L.visible) && (v.running || !v.loaded)) want(v); }); }
   }
-  at(20000, () => views.forEach(v => { if (M.liveShown(v.L, true)) want(v); }));  // all shown again at the end
+  // The run ends; then all are shown again: a tab hidden for a while gets the rest of the ended
+  // session in parts.
+  at(20000, () => { server.running = false; views.forEach(v => { if (M.liveShown(v.L, true) && (v.running || !v.loaded)) want(v); }); });
   while (events.length) {
     events.sort((a, b) => a.time - b.time || a.order - b.order);
     const e = events.shift();
@@ -1120,6 +1132,186 @@ print(JSON.stringify(out));
         True, 4, False,                     # given up after LOOK_TIMEOUT_MS: the old one's end changes nothing
         True, False, False, False,          # an answer is used only for the latest look and the same state
         [[13, [0, 1]], [0, []], [26, [13, 14]]]]
+
+
+# a whole page in jsc: the index of a session that has ended comes in parts ------
+
+PAGE_HARNESS = r"""
+/* A webview page (media/session.js or media/together.js) in jsc: a fake DOM, the timers of a
+   page, a fake extension host whose "call" answers come from a simulated report server. Its
+   /api/live answers as src/sirr/report/looks.py: at most BUDGET messages of index in one
+   answer for all its looks; a look that did not get all says `more` and `to`. */
+const nativeSetTimeout = setTimeout;
+let timerNo = 0, lastActivity = Date.now();
+const cancelled = new Set();
+var setTimeout = (f, ms) => { const id = ++timerNo; nativeSetTimeout(() => { if (!cancelled.has(id)) f(); }, ms || 0); return id; };
+var clearTimeout = id => { if (id) cancelled.add(id); };
+var setInterval = () => 0, clearInterval = () => {};
+var requestAnimationFrame = f => setTimeout(f, 4), cancelAnimationFrame = id => clearTimeout(id);
+var performance = { now: () => Date.now() };
+var MutationObserver = class { observe() {} disconnect() {} };
+var getComputedStyle = () => ({ getPropertyValue: () => "#888" });
+var TextDecoder = class { decode(b) { let t = ""; for (let i = 0; i < b.length; i++) t += String.fromCharCode(b[i]); return decodeURIComponent(escape(t)); } };
+const barTexts = [];
+/** An element that takes any property and any call. */
+function fake(name) {
+  const own = { clientHeight: 400, clientWidth: 800, scrollTop: 0, scrollLeft: 0, scrollHeight: 0, offsetHeight: 20, offsetWidth: 100, value: "",
+                innerHTML: "", textContent: "", children: [], childNodes: [], firstChild: null, nextSibling: null, parentNode: null };
+  let self;
+  self = new Proxy(function () { return self; }, {
+    get(target, key) {
+      if (key === Symbol.toPrimitive) return () => 0;
+      if (key === "then") return undefined;
+      if (key in own && own[key] !== null) return own[key];
+      if (key === "getContext" || key === "querySelector" || key === "closest" || key === "getAttribute") return () => null;
+      if (key === "querySelectorAll") return () => [];
+      if (key === "contains") return () => false;
+      if (key === "getBoundingClientRect") return () => ({ top: 0, left: 0, width: 800, height: 400, bottom: 400, right: 800 });
+      return (own[key] = fake(`${name}.${String(key)}`));
+    },
+    set(target, key, value) { own[key] = value; if (name === "#bar" && key === "innerHTML") barTexts.push(String(value)); return true; },
+    apply() { return self; },
+  });
+  return self;
+}
+const elements = {};
+var document = { getElementById: id => elements[id] || (elements[id] = fake("#" + id)), body: fake("body"), createElement: tag => fake(`<${tag}>`),
+                 addEventListener() {}, querySelector: () => null, querySelectorAll: () => [], activeElement: null };
+const listeners = {};
+var window = { addEventListener(type, handler) { (listeners[type] = listeners[type] || []).push(handler); }, innerWidth: 1200, innerHeight: 800 };
+var PerformanceObserver = undefined;
+
+const BUDGET = 100000;
+const sessions = {};   // path -> { count, running }
+const served = {};     // path -> the end of the index the page got
+const lives = [];      // the looks of each /api/live request: [{path, from}]
+const posted = [];     // what the page told the extension (state, ended)
+const hitsPosted = []; // the rule hits it told the extension (the Rule hits view)
+var hitsOf = count => ({ hits: [], rules: 0, more: 0, other: 0, fields: [] });  // the overview of a session of `count` messages
+function liveAnswer(looks) {
+  let budget = BUDGET;
+  const heads = [], blobs = [];
+  for (const look of looks) {
+    const s = sessions[look.path], count = s.count, have = look.from > count ? 0 : look.from, end = Math.min(count, have + budget), n = end - have;
+    budget -= n;
+    const blob = new ArrayBuffer(13 * n), ts = new Float64Array(blob, 0, n), st = new Uint8Array(blob, 12 * n, n);
+    for (let i = 0; i < n; i++) { ts[i] = 1.7e15 + (have + i) * 1000; st[i] = (have + i) % 20 === 0 ? 1 : 0; }
+    const a = { path: look.path, first: 1, reset: false, count, from: have, to: end, more: end < count, index: 13 * n,
+                session: { running: s.running, info: { protocol: "demo", port: 5005, end: s.running ? null : "x" }, parts: [[0, count]], partsFrom: 0 } };
+    if (!a.more && look.hits) a.hits = hitsOf(count);
+    if (!a.more && look.rows && look.rows.tail) a.rows = { rows: [] };
+    if (!a.more && look.message === "last" && count) a.message = { n: count - 1, fields: {} };
+    served[look.path] = Math.max(served[look.path] || 0, end);
+    heads.push(a); blobs.push(new Uint8Array(blob));
+  }
+  const text = JSON.stringify({ looks: heads }), out = new Uint8Array(text.length + 1 + blobs.reduce((a, b) => a + b.length, 0));
+  for (let i = 0; i < text.length; i++) out[i] = text.charCodeAt(i);
+  out[text.length] = 10;
+  let offset = text.length + 1;
+  for (const b of blobs) { out.set(b, offset); offset += b.length; }
+  return out.buffer;
+}
+function deliver(data) { lastActivity = Date.now(); for (const handler of listeners.message || []) handler({ data }); }
+var acquireVsCodeApi = () => ({
+  getState: () => ({}), setState() {},
+  postMessage(m) {
+    lastActivity = Date.now();
+    if (m.type === "call") {
+      let data = {};
+      if (m.name === "live") { const looks = JSON.parse(m.query.looks); lives.push(looks.map(l => ({ path: l.path, from: l.from }))); data = liveAnswer(looks); }
+      else if (m.name === "rows") data = { rows: [] };
+      else if (m.name === "running") data = { runs: [] };
+      setTimeout(() => deliver({ type: "reply", id: m.id, ok: true, data }), 2);
+    } else if (m.type === "state" || m.type === "ended") posted.push({ type: m.type, count: m.count, running: m.running });
+    else if (m.type === "hits") hitsPosted.push(m);
+  },
+});
+/** `then()` once the page has been quiet for a while (no message either way). */
+function settled(then) {
+  const check = () => { if (Date.now() - lastActivity > 300) { then(); quit(); } else nativeSetTimeout(check, 50); };
+  nativeSetTimeout(check, 50);
+}
+const module = { exports: {} };
+"""
+
+
+def _page(page: str, scenario: str) -> Any:
+    """media/look.js and the page `page` (session.js or together.js) whole, in jsc with a fake
+    DOM and a simulated report server (PAGE_HARNESS); `scenario` drives it and prints JSON."""
+    script = (PAGE_HARNESS + (VSCODE / "media" / "look.js").read_text(encoding="utf-8")
+              + (VSCODE / "media" / page).read_text(encoding="utf-8") + scenario)
+    return _run_jsc(script)
+
+
+def _ended_tab(count: int) -> Any:
+    return _page("session.js", f"""
+const P = "demo@5005/20261201-120000";
+sessions[P] = {{ count: {count}, running: false }};
+deliver({{ type: "visible", visible: true }});
+deliver({{ type: "open", path: P, date: "" }});
+settled(() => print(JSON.stringify({{ froms: lives.map(l => l[0].from), last: posted[posted.length - 1] || null, served: served[P],
+                                     loading: barTexts.filter(t => t.includes("Loading")).map(t => t.replace(/<[^>]*>/g, "")) }})));
+""")
+
+
+@pytest.mark.skipif(not JSC.exists(), reason="needs JavaScriptCore's jsc (macOS)")
+def test_a_session_tab_opens_an_ended_session_of_any_length_whole() -> None:
+    """#7: an ended session of more than 100,000 messages (the index of one answer) stopped at
+    #100,000 or stayed empty: the tab asked again only while the session was recorded."""
+    found = _ended_tab(250_000)
+    assert found["froms"] == [0, 100_000, 200_000]
+    assert found["served"] == 250_000 and found["last"] == {"type": "state", "count": 250_000, "running": False}
+    # The bar says how far the load is while its parts come; drawn once, at the end.
+    assert found["loading"] == ["Loading… 100,000 of 250,000 messages", "Loading… 200,000 of 250,000 messages"]
+    found = _ended_tab(660_000)
+    assert found["froms"] == [0, 100_000, 200_000, 300_000, 400_000, 500_000, 600_000]
+    assert found["served"] == 660_000 and found["last"] == {"type": "state", "count": 660_000, "running": False}
+    found = _ended_tab(90_000)  # one part: no progress text
+    assert found["froms"] == [0] and found["last"]["count"] == 90_000 and found["loading"] == []
+
+
+@pytest.mark.skipif(not JSC.exists(), reason="needs JavaScriptCore's jsc (macOS)")
+def test_a_live_tab_shown_after_its_run_ended_gets_the_rest_in_parts() -> None:
+    """A live tab hidden while its run records 250,000 messages more and ends: shown again, it
+    gets them all, though the first part already says that the session is not recorded now."""
+    found = _page("session.js", """
+const P = "demo@5005/20261201-120000";
+sessions[P] = { count: 500, running: true };
+deliver({ type: "visible", visible: true });
+deliver({ type: "open", path: P, date: "" });
+nativeSetTimeout(() => {
+  deliver({ type: "visible", visible: false });
+  nativeSetTimeout(() => {
+    sessions[P].count += 250000; sessions[P].running = false;
+    deliver({ type: "visible", visible: true });
+    settled(() => print(JSON.stringify({ last: posted[posted.length - 1] || null, served: served[P] })));
+  }, 300);
+}, 400);
+""")
+    assert found == {"last": {"type": "ended", "count": 250_500, "running": False}, "served": 250_500}
+
+
+@pytest.mark.skipif(not JSC.exists(), reason="needs JavaScriptCore's jsc (macOS)")
+def test_together_gets_the_whole_index_of_ended_sessions() -> None:
+    """Together had the same fault: 170,000 messages of two ended sessions in one answer of
+    at most 100,000 stopped after the first part."""
+    found = _page("together.js", """
+const A = "demo@5005/20261201-120000", B = "demo@5006/20261201-120000";
+sessions[A] = { count: 80000, running: false }; sessions[B] = { count: 90000, running: false };
+deliver({ type: "open", title: "Together", live: false, paths: [A, B] });
+settled(() => print(JSON.stringify({ served: [served[A], served[B]], looks: lives.length })));
+""")
+    assert found == {"served": [80_000, 90_000], "looks": 2}
+
+
+@pytest.mark.skipif(not JSC.exists(), reason="needs JavaScriptCore's jsc (macOS)")
+def test_the_page_looks_again_while_recorded_or_while_the_index_comes_in_parts() -> None:
+    script = ("const module = { exports: {} };\n" + (VSCODE / "media" / "look.js").read_text(encoding="utf-8")
+              + "\nconst M = module.exports;\nprint(JSON.stringify([M.liveAgain(true, false), M.liveAgain(false, true), M.liveAgain(false, false), "
+              + "M.loadingText(200000, 660000)]));")
+    assert _run_jsc(script) == [True, True, False, "Loading… 200,000 of 660,000 messages"]
+    for page in ("session.js", "together.js"):
+        assert "liveAgain(" in (VSCODE / "media" / page).read_text(encoding="utf-8")
 
 
 # drawing in the webview ------------------------------------------------------
@@ -2511,7 +2703,9 @@ def test_the_menus_in_the_tabs_in_the_sources() -> None:
     assert "newRuleSection(document.getText().split(/\\r?\\n/), String(ctx.field))" in add and "edit.insert(end, add.text)" in add
     assert "min" not in add and "max" not in add  # the user writes the rule
     hit = commands[commands.index('"sirr.session.openRule": async ctx => {'):]
-    assert "findRuleSection(document.getText().split(/\\r?\\n/), String(ctx.field), whenOfHit(String(ctx.message || \"\")))" in hit
+    # a row of the Rule hits view gives its section's condition; a warning of a message its text
+    assert "const when = ctx.when !== undefined ? ctx.when : whenOfHit(String(ctx.message || \"\"));" in hit
+    assert "findRuleSection(document.getText().split(/\\r?\\n/), String(ctx.field), when)" in hit
     tabs = (VSCODE / "src" / "session.js").read_text(encoding="utf-8")
     assert '"sirr.openInSessionTab": ctx => {' in tabs and "tabs.open(String(ctx.session), undefined, { select: ctx.n });" in tabs  # and the field
     assert 'jsonMemberText(text, ["record", "fields"]) ?? jsonMemberText(text, ["record", "partial_fields"])' in tabs
@@ -4492,64 +4686,135 @@ print(JSON.stringify([m.rulesNotice(true, true, ""), m.rulesNotice(true, true, "
     assert ".chip.warnchip { border-color: var(--warn); color: var(--warn); cursor: default; }" in css and "warnnote" not in css
 
 
+# The rules of demo_with_rule as session.json keeps them (13 rules), and the hits of each section
+# of the rules file as /api/rule-hits counts them ("fields"): a session of 660,000 messages whose
+# 34,002 warnings have 5,681 different texts (the text holds the value).
+DEMO_RULES = [
+    {"field": "header.version", "expected": ["1", "2"], "min": None, "max": None, "never_decreases": False},
+    {"field": "header.sequence", "expected": [], "min": None, "max": None, "never_decreases": True},
+    {"field": "header.timestamp_ms", "expected": [], "min": None, "max": None, "never_decreases": True},
+    {"field": "status.reserved", "expected": ["0"], "min": None, "max": None, "never_decreases": False},
+    {"field": "status.active", "expected": ["true"], "min": None, "max": None, "never_decreases": False, "id": "status.active#working",
+     "label": "working", "when": "status.mode in (running, standby)"},
+    {"field": "status.active", "expected": ["false"], "min": None, "max": None, "never_decreases": False, "id": "status.active#resting",
+     "label": "resting", "when": "status.mode not in (running, standby)"},
+    {"field": "status.fault", "expected": ["true"], "min": None, "max": None, "never_decreases": False, "id": "status.fault#in-fault-mode",
+     "label": "in-fault-mode", "when": "status.mode == fault"},
+    {"field": "status.fault", "expected": ["false"], "min": None, "max": None, "never_decreases": False, "id": "status.fault#healthy",
+     "label": "healthy", "when": "status.mode != fault"},
+    {"field": "samples[*].channel", "expected": [], "min": None, "max": 15, "never_decreases": False},
+    {"field": "samples[*].value", "expected": [], "min": -40, "max": 125, "never_decreases": False, "id": "samples[*].value#temperature",
+     "label": "temperature", "when": "samples[*].kind == temperature"},
+    {"field": "samples[*].value", "expected": [], "min": 0, "max": 1000, "never_decreases": False, "id": "samples[*].value#pressure",
+     "label": "pressure", "when": "samples[*].kind == pressure"},
+    {"field": "samples[*].value", "expected": [], "min": 0, "max": 30, "never_decreases": False, "id": "samples[*].value#voltage",
+     "label": "voltage", "when": "samples[*].kind == voltage"},
+    {"field": "num_samples", "expected": [], "min": None, "max": 8, "never_decreases": False},
+]
+DEMO_FIELDS = [  # as the server sorts them: by field and condition
+    {"field": "header.sequence", "when": None, "count": 2835}, {"field": "header.timestamp_ms", "when": None, "count": 2835},
+    {"field": "header.version", "when": None, "count": 2834}, {"field": "samples[*].channel", "when": None, "count": 2832},
+    {"field": "samples[*].value", "when": "samples[*].kind == pressure", "count": 2832},
+    {"field": "samples[*].value", "when": "samples[*].kind == temperature", "count": 2832},
+    {"field": "samples[*].value", "when": "samples[*].kind == voltage", "count": 2832},
+    {"field": "status.active", "when": "status.mode in (running, standby)", "count": 2834},
+    {"field": "status.active", "when": "status.mode not in (running, standby)", "count": 2834},
+    {"field": "status.fault", "when": "status.mode != fault", "count": 2834}, {"field": "status.fault", "when": "status.mode == fault", "count": 2834},
+    {"field": "status.reserved", "when": None, "count": 2834}]
+
+
+@pytest.mark.skipif(not JSC.exists(), reason="needs JavaScriptCore's jsc (macOS)")
+def test_rule_hits_are_one_row_for_each_rule_of_the_rules_file() -> None:
+    """#10: the Rule hits view had a row for each warning text (the text holds the value: a
+    never_decreases rule had a row for each break). Now one row for each section of the rules
+    file, counted by the server ("fields"), named as the rules file writes it, most hits first."""
+    script = ("const module = { exports: {} };\n" + (VSCODE / "media" / "session.js").read_text(encoding="utf-8")
+              + f"\nconst m = module.exports, rules = {json.dumps(DEMO_RULES)}, fields = {json.dumps(DEMO_FIELDS)};\n" + """
+const sections = m.ruleSections(fields, rules);
+print(JSON.stringify([sections.map(s => [s.name, s.count]), sections.map(s => s.checks), sections[0].field, sections[0].when, sections[11].when,
+  m.ruleSections(fields.slice(0, 1).concat([{ field: "samples[2].value", when: "x == 1", count: 4 }]), []).map(s => s.name),  // no rules in session.json
+  m.ruleSections([{ field: "v", when: null, count: 5 }, { field: "w", when: "a == 1", count: 0 }],
+                 [{ field: "v", label: "low", min: 0 }, { field: "v", label: "high", max: 9 }, { field: "w", when: "a == 1", expected: ["2"] }]).map(s => [s.name, s.checks]),
+  m.ruleSections([{ field: "x", when: "a == 1", count: 3 }], [{ field: "x", when: "a == 1", expected: ["2"] }]).map(s => s.name),
+  m.ruleSections(undefined, undefined),
+  m.hitsLine(sections, false), m.hitsLine(sections.slice(0, 1), false), m.hitsLine([], false), m.hitsLine([], true), m.hitsLine(undefined, false)]));
+""")
+    names, checks, field, when, last_when, without_rules, merged, unlabelled, nothing, line, one, none, no_rules, undefined = _run_jsc(script)
+    assert names == [
+        ["header.sequence", 2835], ["header.timestamp_ms", 2835], ["header.version", 2834], ["status.active #resting", 2834],
+        ["status.active #working", 2834], ["status.fault #healthy", 2834], ["status.fault #in-fault-mode", 2834], ["status.reserved", 2834],
+        ["samples[*].channel", 2832], ["samples[*].value #pressure", 2832], ["samples[*].value #temperature", 2832],
+        ["samples[*].value #voltage", 2832]]  # 13 rules, num_samples never broken: 12 rows
+    assert checks[0] == ["never decreases"] and checks[2] == ["expected 1, 2"] and checks[9] == ["min 0, max 1000"]
+    assert (field, when, last_when) == ("header.sequence", None, "samples[*].kind == voltage")
+    # A session without rules in session.json: the field and the condition.
+    assert without_rules == ["header.sequence", "samples[2].value (when x == 1)"]
+    # Two sections that differ only by their label are one row (as the CodeLens counts them);
+    # a section without hits is no row.
+    assert merged == [["v #low, v #high", ["min 0", "max 9"]]]
+    assert unlabelled == ["x (when a == 1)"] and nothing == []
+    assert line == {"link": True, "text": "⚠ header.sequence · +11 more ›", "total": 34002,
+                    "tip": "12 rules broken, 34,002 warnings. Click: the list in SIRR Details (Rule hits)."}
+    assert one == {"link": True, "text": "⚠ header.sequence ›", "total": 2835,
+                   "tip": "1 rule broken, 2,835 warnings. Click: the list in SIRR Details (Rule hits)."}
+    assert none == {"link": False, "text": "No rule was broken.", "total": 0, "tip": ""}
+    assert no_rules["text"] == "No rules were active." and undefined["text"] == "No rule was broken."
+
+
 @pytest.mark.skipif(not JSC.exists(), reason="needs JavaScriptCore's jsc (macOS)")
 def test_the_rule_hits_line_in_the_tab_and_the_rule_hits_view() -> None:
     """The tab keeps one line of the rule hits (the rule broken most, +N more, the warnings of
-    all; a link to the Rule hits view); the view of SIRR Details lists them as the tab did."""
-    hits = [{"id": "samples[1].value · 11: above maximum 10", "field": "samples[1].value", "message": "11: above maximum 10", "count": 800},
-            {"id": "status.mode · unexpected", "field": "status.mode", "message": "unexpected", "count": 40},
-            {"id": "v · low", "field": "v", "message": "low", "count": 8}]
-    script = ("const module = { exports: {} };\n" + (VSCODE / "media" / "session.js").read_text(encoding="utf-8")
-              + f"\nconst m = module.exports, hits = {json.dumps(hits)};\n" + """
-print(JSON.stringify([m.hitsLine(hits, {rules: 3, more: 0, other: 0}, false), m.hitsLine(hits.slice(0, 1), {rules: 1}, false),
-                      m.hitsLine(hits.slice(0, 1), {rules: 5, more: 12}, false), m.hitsLine([], {rules: 0}, false),
-                      m.hitsLine([], {rules: 0}, true), m.hitsLine(undefined, undefined, false)]));
-""")
-    several, one, unlisted, none, no_rules, nothing = _run_jsc(script)
-    assert several == {"link": True, "text": "⚠ samples[1].value · +2 more ›", "total": 848,
-                       "tip": "3 rules broken, 848 warnings. Click: the list in SIRR Details (Rule hits)."}
-    assert one == {"link": True, "text": "⚠ samples[1].value ›", "total": 800,
-                   "tip": "1 rule broken, 800 warnings. Click: the list in SIRR Details (Rule hits)."}
-    assert unlisted["text"] == "⚠ samples[1].value · +4 more ›" and unlisted["total"] == 812
-    assert none == {"link": False, "text": "No rule was broken.", "total": 0, "tip": ""}
-    assert no_rules["text"] == "No rules were active." and nothing["text"] == "No rule was broken."
+    all; a link to the Rule hits view); the view of SIRR Details lists one row for each rule
+    (a section of the rules file); a click filters the tab by it, as the CodeLens does."""
+    page = (VSCODE / "media" / "session.js").read_text(encoding="utf-8")
+    sections = _run_jsc("const module = { exports: {} };\n" + page
+                        + f"\nprint(JSON.stringify(module.exports.ruleSections({json.dumps(DEMO_FIELDS)}, {json.dumps(DEMO_RULES)})));")
     helpers = (VSCODE / "src" / "helpers.js").read_text(encoding="utf-8")
-    state = {"path": "demo@5005/20261201-065600", "hits": hits, "info": {"rules": 5, "more": 12, "other": 0},
-             "rule": "status.mode · unexpected", "noRules": False}
+    # 5,681 texts in the overview's per-text list do not make rows any more.
+    hits = [{"id": f"header.sequence · {n}: went back from {n + 1}", "field": "header.sequence", "message": f"{n}: went back from {n + 1}", "count": 1}
+            for n in range(300)]
+    state = {"path": "demo_with_rule@5005/20261201-065600", "hits": hits, "sections": sections,
+             "rule": {"field": "status.active", "when": "status.mode in (running, standby)"}, "noRules": False}
     got = _jsc(helpers, f"""(H => {{
       const shape = rows => rows.map(r => [r.label, r.description, r.icon, r.hit, r.context]);
-      const s = {json.dumps(state)};
-      return [shape(H.ruleHitsRows(s)), H.ruleHitsRows(s)[0].tooltip, H.ruleHitsRows(s)[1].tooltip, shape(H.ruleHitsRows(null)),
-              shape(H.ruleHitsRows({{ ...s, hits: [], info: {{ rules: 0 }} }})), shape(H.ruleHitsRows({{ ...s, hits: [], info: {{ rules: 0 }}, noRules: true }}))];
+      const s = {json.dumps(state)}, rows = H.ruleHitsRows(s);
+      return [shape(rows), rows[0].tooltip, rows[4].tooltip, rows[9].tooltip, [rows[4].field, rows[4].when, rows[0].when, rows[4].on], shape(H.ruleHitsRows(null)),
+              shape(H.ruleHitsRows({{ ...s, sections: [] }})), shape(H.ruleHitsRows({{ ...s, sections: [], noRules: true }})),
+              H.ruleHitsRows({{ ...s, rule: {{ field: "samples[3].value", when: "samples[*].kind == pressure" }} }})[9].on];
     }})(module.exports)""")
-    rows, tip, marked_tip, no_tab, none_rows, no_rules_rows = got
-    assert rows == [
-        # the count first: the view is narrow and cuts the end of a long label off
-        ["800 · samples[1].value · 11: above maximum 10", "", "warning", "samples[1].value · 11: above maximum 10", "rule-hit"],
-        ["40 · status.mode · unexpected", "only these in the tab", "eye", "status.mode · unexpected", "rule-hit"],  # the rule that filters
-        ["8 · v · low", "", "warning", "v · low", "rule-hit"],
-        ["2 more rules with 12 hits are not listed. The Anomalies filter shows their messages.", "", None, None, ""]]
-    assert tip == "samples[1].value · 11: above maximum 10: 800 hits\nClick: only these messages in the session tab"
-    assert marked_tip.endswith("Click: all messages again in the session tab")
+    rows, tip, marked_tip, when_tip, open_rule, no_tab, none_rows, no_rules_rows, by_index = got
+    assert len(rows) == 12
+    # the count first: the view is narrow and cuts the end of a long label off
+    assert rows[0] == ["2,835 · header.sequence", "", "warning", {"label": "header.sequence", "field": "header.sequence", "when": ""}, "rule-hit"]
+    assert rows[4] == ["2,834 · status.active #working", "only these in the tab", "eye",  # the rule that filters
+                       {"label": "status.active #working", "field": "status.active", "when": "status.mode in (running, standby)"}, "rule-hit"]
+    assert tip == "header.sequence: 2,835 hits\nnever decreases\nClick: only these messages in the session tab"
+    assert marked_tip == ("status.active #working: 2,834 hits\nwhen status.mode in (running, standby)\nexpected true\n"
+                          "Click: all messages again in the session tab")
+    assert when_tip.startswith("samples[*].value #pressure: 2,832 hits\nwhen samples[*].kind == pressure\nmin 0, max 1000\n")
+    assert open_rule == ["status.active", "status.mode in (running, standby)", None, True]  # its menu: Open the rule
+    assert by_index is True  # a filter of the CodeLens on a field with an index marks its section
     assert no_tab == [["No session tab is active", "", None, None, ""]]
     assert none_rows == [["No rule was broken.", "", None, None, ""]] and no_rules_rows == [["No rules were active.", "", None, None, ""]]
-    # the page: the line (a link: a button, so Enter works when it has the focus), the list to the extension, a rule from the view
-    page = (VSCODE / "media" / "session.js").read_text(encoding="utf-8")
+    # the page: the line (a link: a button, so Enter works when it has the focus), the list to the extension
     assert '<button class="hitline" data-a="ruleHits" title="${esc(line.tip)}">' in page and 'data-hit=' not in page
-    assert 'post({ type: "hits", path: S.path, hits: S.hits, info: { rules: info.rules, more: info.more, other: info.other }, rule, noRules });' in page
+    assert "const sections = ruleSections(info.fields, S.info && S.info.rules);" in page and "const line = hitsLine(sections, noRules);" in page
+    assert 'post({ type: "hits", path: S.path, hits: S.hits, sections, rule, noRules });' in page
     assert 'else if (act === "ruleHits") post({ type: "ruleHits" });' in page
-    assert 'else if (name === "hit") { const id = String(arg || "");' in page
+    assert 'else if (name === "hit") { const id = String(arg || "");' in page  # a rule by its text (the browser viewer's test)
+    assert 'else if (name === "rules") {' in page  # a section: from the view and from the CodeLens
     tab = (VSCODE / "src" / "session.js").read_text(encoding="utf-8")
     assert 'id="hitsTitle"' not in tab and '<div class="hits" id="hits"></div>' in tab
     assert 'if (message.type === "hits") { tab.hits = message;' in tab
     assert "await this.ruleHits.reveal(() => tab.panel.reveal(tab.panel.viewColumn, false));" in tab
     assert "this.ruleHits.show(tab && tab.hits ? tab.hits : null);" in tab  # the view follows the active tab
-    filter = tab[tab.index('"sirr.ruleHits.filter": (path, id) => {'):]
+    assert "JSON.stringify([state.path, state.sections, state.rule, state.noRules])" in tab
+    filter = tab[tab.index('"sirr.ruleHits.filter": (path, section) => {'):]
     filter = filter[:filter.index("\n    },")]
-    assert 'tabs.tell(path, "hit", id);' in filter
-    assert filter.index('tabs.tell(path, "hit", id);') < filter.index("tab.panel.reveal(tab.panel.viewColumn, false);")  # the focus back to the tab
-    assert 'item.command = { command: "sirr.ruleHits.filter", title: "Show only its messages", arguments: [path, row.hit] };' in tab
-    assert "Object.assign(item, { session: path, field: row.field, message: row.message });" in tab  # its menu: Open the rule
+    assert 'tabs.tell(path, "rules", section || null);' in filter
+    assert filter.index('tabs.tell(path, "rules", section || null);') < filter.index("tab.panel.reveal(tab.panel.viewColumn, false);")  # the focus back to the tab
+    assert 'item.command = { command: "sirr.ruleHits.filter", title: "Show only its messages", arguments: [path, row.on ? null : row.hit] };' in tab
+    assert "Object.assign(item, { session: path, field: row.field, when: row.when });" in tab  # its menu: Open the rule
     extension = (VSCODE / "extension.js").read_text(encoding="utf-8")
     assert "ruleHits.viewId = `sirr.ruleHits${suffix}`;" in extension
     css = (VSCODE / "media" / "session.css").read_text(encoding="utf-8")
@@ -4559,6 +4824,39 @@ print(JSON.stringify([m.hitsLine(hits, {rules: 3, more: 0, other: 0}, false), m.
     palette = {m["command"]: m["when"] for m in manifest["menus"]["commandPalette"]}
     assert palette["sirr.ruleHits.filter"] == "false"
     assert not any(m.get("webviewSection") == "hit" or "'hit'" in m["when"] for m in manifest["menus"]["webview/context"])
+
+
+@pytest.mark.skipif(not JSC.exists(), reason="needs JavaScriptCore's jsc (macOS)")
+def test_the_rule_hits_are_asked_once_more_when_the_session_ends() -> None:
+    """#10: while a session is recorded its rule hits are asked about once a second; when the
+    run ended, the line and the Rule hits view stayed at the hits of the last ask, behind the
+    Warnings count. The page (session.js whole, PAGE_HARNESS) asks them once more at the end."""
+    found = _page("session.js", """
+const P = "demo@5005/20261201-120000";
+sessions[P] = { count: 1000, running: true };
+hitsOf = count => ({ hits: [], rules: 1, more: 0, other: 0, fields: [{ field: "v", when: null, count: Math.floor(count / 10) }] });
+deliver({ type: "visible", visible: true });
+deliver({ type: "open", path: P, date: "" });
+let grown = 0;
+const grow = () => { sessions[P].count += 37; grown += 37; if (grown < 1500) nativeSetTimeout(grow, 37); else { sessions[P].running = false; settled(done); } };
+nativeSetTimeout(grow, 37);
+function done() {
+  const last = hitsPosted[hitsPosted.length - 1];
+  print(JSON.stringify({ count: sessions[P].count, ended: posted.some(p => p.type === "ended"), sections: last.sections }));
+}
+""")
+    assert found["ended"]
+    assert found["sections"] == [{"field": "v", "when": None, "count": found["count"] // 10, "name": "v", "checks": []}]
+    # An ended session asks its hits once, with its first look: no look more.
+    found = _page("session.js", """
+const P = "demo@5005/20261201-120000";
+sessions[P] = { count: 5000, running: false };
+hitsOf = count => ({ hits: [], rules: 1, more: 0, other: 0, fields: [{ field: "v", when: null, count: 7 }] });
+deliver({ type: "visible", visible: true });
+deliver({ type: "open", path: P, date: "" });
+settled(() => print(JSON.stringify({ looks: lives.length, count: hitsPosted[hitsPosted.length - 1].sections[0].count })));
+""")
+    assert found == {"looks": 1, "count": 7}
 
 
 def _keys_md() -> dict[str, set[str]]:
@@ -4592,7 +4890,7 @@ def test_the_keys_guide_has_the_keys_of_docs_keys_md() -> None:
     keys = [row[0] for row in got["rows"]]
     assert len(keys) == len(set(keys)) and all(" " not in key for key in keys)  # one row for each key
     assert got["groups"] == ["Move in the list", "Find anomalies", "Look at a field", "The session", "Other views"]
-    assert [g["group"] for g in got["together"]] == ["Move in the list", "Find anomalies", "Look at a field", "Other views"]
+    assert [g["group"] for g in got["together"]] == ["Move in the list", "Find anomalies", "Look at a field", "The session", "Other views"]
     session = {k["key"]: k["what"] for g in got["session"] for k in g["keys"]}
     assert session["s"].startswith("New session: keep this one, start the next") and session["t"].startswith("Together")
     assert session["?"] == "this guide (? or Esc closes it)"

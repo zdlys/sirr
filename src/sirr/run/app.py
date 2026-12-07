@@ -41,6 +41,7 @@ from sirr.recording import (
     SessionSwitch,
 )
 from sirr.recording.session import ParserSnapshot, read_parser
+from sirr.protocols.library import RULES_SUFFIX
 from sirr.protocols.recognition import Recognition, recognition
 from sirr.run.check_cache import check_port
 from sirr.run.runspec import RunSpec
@@ -120,6 +121,14 @@ def create_apps(runs: Sequence[RunSpec],
     return apps, notes
 
 
+def _check_hint(config: RunSpec) -> str:
+    """The command that lists every problem of the run's rules file."""
+    file = config.rules_file.name if config.rules_file else ""
+    name = file.removesuffix(RULES_SUFFIX)
+    option = f" --rules {name}" if file.endswith(RULES_SUFFIX) and name != config.protocol else ""
+    return f"check it with: sirr rules check {config.protocol}{option}"
+
+
 def check_line(port: int, names: Sequence[str], seconds: float | None) -> str:
     """The line of ``sirr run`` on the check before start of a port: its time,
     or (``seconds`` None) that the kept result of an earlier start was used."""
@@ -191,7 +200,7 @@ class MonitorApp:
         try:
             rule_list = load_rules(config.rules_file) if config.rules_file else []
         except RulesError as exc:
-            raise StartupError(str(exc)) from exc
+            raise StartupError(f"{exc}; {_check_hint(config)}") from exc
         rules = RuleEvaluator(rule_list)
         # In session.json, so that the viewer can draw the limits on its charts.
         rule_descriptions = [describe_rule(rule) for rule in rule_list]
