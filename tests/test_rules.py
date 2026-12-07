@@ -320,6 +320,17 @@ class TestNeverDecreases:
         second = _struct(items=[_struct(n=6), _struct(n=0), _struct(n=0)])
         assert self._run(rule, first, second) == [[], ["items[1].n: 0: went back from 1"]]
 
+    def test_forget_previous_starts_the_comparison_anew(self) -> None:
+        # A new session: its first message has no message before it, for each [*] element too.
+        evaluator = RuleEvaluator([Rule(("items", WILDCARD, "n"), never_decreases=True),
+                                   Rule(("missing",), never_decreases=True)])
+        evaluator.evaluate(_struct(items=[_struct(n=5), _struct(n=7)]))
+        evaluator.forget_previous()
+        assert evaluator.evaluate(_struct(items=[_struct(n=1), _struct(n=2)])) == ()
+        assert [str(w) for w in evaluator.evaluate(_struct(items=[_struct(n=0), _struct(n=2)]))] == [
+            "items[0].n: 0: went back from 1"]
+        assert evaluator.unmatched == ("missing",)  # which rules matched a field is kept
+
     def test_a_missing_field_is_not_compared(self) -> None:
         rule = Rule(("t",), never_decreases=True)
         assert self._run(rule, _struct(t=9), _struct(other=1), _struct(t=3)) == [[], [], []]

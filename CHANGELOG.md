@@ -51,6 +51,19 @@
   SIRR: when SIRR still runs, the wizard names what runs before it changes anything and offers
   Retry; a silent installation stops with an error and changes nothing. It is not signed.
 
+- **Terminal, anomaly view (`a`, `sirr review`):** a message looked different there than in the
+  live view: a bytes field such as `magic` was `'444d'` instead of `44 4d`, and structures had no
+  type name (`Header`, `Sample`, `StatusFlags`). The anomaly view now shows the message as the live
+  view does: each value in the same format, each structure with its type name.
+
+- **`never_decreases` in a new session:** the first message of a session started during a run
+  (`s`, `r`, `sirr session save` or `reset`, the keys of VS Code) was compared with the last
+  message of the session before, and got a warning such as `went back from 1073904739` for a
+  value that is not in its session. A clean recording then showed 1 anomaly. A new session now
+  starts the comparison anew: its first message has no message before it, also for conditional
+  rules (`when`) and for each `[*]` element. A new data file of the same session still compares
+  with the message before.
+
 - **A data folder of 0.18 or before (#2, D-56):** every command stopped and said to run
   `sirr migrate`. In a terminal the command now shows what will change (the lines of
   `sirr migrate --dry-run`, kept short) and asks `Migrate now? [Y/n]`: Enter or y migrates and

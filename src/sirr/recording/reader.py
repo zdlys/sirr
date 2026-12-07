@@ -23,7 +23,7 @@ from typing import Any, BinaryIO
 
 from sirr import winfiles
 from sirr.core import DecodeStatus, ProcessingResult, process_packet
-from sirr.decoding import KaitaiDecoder, ParserLoadError, TechnicalError, load_parser_class
+from sirr.decoding import KaitaiDecoder, NormalizedStruct, ParserLoadError, TechnicalError, load_parser_class
 from sirr.recording.changes import (
     ChangeFile,
     changes_path,
@@ -321,6 +321,12 @@ class SessionReader:
         Warnings come from the recording (the rules in effect then); the fields
         and any decoding error from decoding the frame with the parser copy.
         """
+        return self.record_and_message(number)[0]
+
+    def record_and_message(self, number: int) -> tuple[dict[str, Any], NormalizedStruct | None]:
+        """``record`` and the same fields as the live view has them (bytes as bytes, each
+        structure with its type name): the decoded message, or the fields read before
+        decoding stopped; None without fields. One decoding for both."""
         header, payload = self.frame(number)
         try:
             decoder = self.decoder
@@ -334,19 +340,22 @@ class SessionReader:
                                    stored.get("offset"), stored.get("schema_path"),
                                    stored.get("field_path"))
             return record_for(ProcessingResult(header.packet(payload), DecodeStatus.ERROR,
-                                               technical_error=error))
+                                               technical_error=error)), None
         result = process_packet(header.packet(payload), decoder)
         record = record_for(result)
+        message = result.partial_message
         if result.decode_status is not DecodeStatus.DECODED and header.status is Status.UNMATCHED:
             # Recorded as a message of another type: it failed an ID check of the schema (D-17).
             # What was read before it is no field of this protocol.
             record["decode_status"] = DecodeStatus.UNMATCHED.value
             record.pop("partial_fields", None)
             record.pop("root_type", None)
+            message = None
         if result.decode_status is DecodeStatus.DECODED:
             stored = self.anomaly(number) or {}
             record["warnings"] = list(stored.get("warnings", []))
-        return record
+            message = result.normalized_message
+        return record, message
 
     def fields(self, number: int) -> dict[str, Any] | None:
         """The decoded fields of a message; None if decoding failed."""
