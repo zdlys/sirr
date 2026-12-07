@@ -5208,3 +5208,14 @@ const look = state => [state.sending ? state.sending.pids : null, /Stop sending/
     assert "sendTree(files, shown," in view
     helpers = (VSCODE / "src" / "helpers.js").read_text(encoding="utf-8")
     assert "const match = sendMatches(savedSends, sends, open);" in helpers  # the tree's rows: the same matching
+
+
+def test_the_loading_text_of_a_load_in_parts_does_not_stay_in_the_bar() -> None:
+    """The bar is written again only when its markup changed (the numbers are set apart). The
+    text "Loading… N of M messages" is written over it while an index comes in parts, so the
+    markup the bar had before must be forgotten: in VS Code the text stayed over a session of
+    660,000 messages, with the list drawn below it."""
+    page = (VSCODE / "media" / "session.js").read_text(encoding="utf-8")
+    line = next(line for line in page.splitlines() if "loadingText(S.count, a.count)" in line)
+    assert 'S.barHtml = ""' in line
+    assert "if (html !== S.barHtml) { S.barHtml = html; bar.innerHTML = html;" in page

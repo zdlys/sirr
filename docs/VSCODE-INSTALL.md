@@ -13,6 +13,12 @@ same computer first, with the Windows user package, the offline bundle or `pip i
 
 ## Windows
 
+With the Windows user package there is nothing to do: `install.cmd` installs the extension
+from the package when VS Code is on the computer (`VS Code extension: installed.`), and
+updates it with every update of SIRR. When VS Code was installed after SIRR, run `install.cmd`
+again. The steps below are for the other ways to install SIRR, and to install the extension
+by hand.
+
 1. **Install SIRR** if it is not there yet, and note which `python.exe` runs it:
 
    | How SIRR was installed | Its python.exe |
