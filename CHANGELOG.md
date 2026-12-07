@@ -2,6 +2,10 @@
 
 ## Not released yet
 
+- **Browser viewer, counts of one:** the status bar said "1 messages", as did Together's
+  status bar and the "changed in" hint of a field in the message panel. They now say
+  "1 message".
+
 - **Browser viewer, a live session:** `End` selected the last message but Follow stayed paused,
   so the selection did not move with the new messages. Now `End` in a live session follows
   again, as in the terminal monitor and VS Code (docs/KEYS.md); in a session that is not live

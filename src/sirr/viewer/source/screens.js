@@ -170,7 +170,7 @@ function renderSessionInfo(session) {
   $("info").textContent = "";
   $("info").append(...[  // in the status bar; the run is in the path at the top
     el("span", { class: css }, label),
-    el("span", {}, `${session.count.toLocaleString("en-US")} messages`),
+    el("span", {}, plural(session.count, "message")),
     first !== null ? el("span", {}, `${formatTime(first).slice(0, 10)}, times ${timeZoneLabel(first)}`) : null,
     info.parser_module ? el("span", { title: info.parser_class || "" }, `parser ${info.parser_module}`) : null,
   ].filter(Boolean));  // no "null" for a missing fact

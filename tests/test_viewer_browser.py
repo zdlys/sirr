@@ -664,6 +664,32 @@ def test_end_follows_a_live_session_again(page: DevTools, served: tuple[ReportSe
     assert page.evaluate(FOLLOWING)["selected"] == "#40"
 
 
+def test_counts_of_one_are_singular(page: DevTools, served: tuple[ReportServer, Path], prepared: DataFolder,
+                                    demo_decoder: KaitaiDecoder) -> None:
+    """A count of one is "1 message", not "1 messages": the status bar, Together's status bar
+    and the field tree's "changed in" (its title)."""
+    server, _ = served
+    writer, written = _live_writer(prepared.root / "recordings", f"{PLAIN_PROTOCOL}@6015", prepared.root)
+    try:
+        _send_to(writer, written, demo_decoder, 0, 1)
+        assert writer.session_directory is not None
+        page.open(server.url(writer.session_directory), 1090, 760)
+        info = page.wait_for("(t => t.includes('1 message') && t)(document.getElementById('info').textContent)")
+        assert info and "1 messages" not in info, page.evaluate("document.getElementById('info').textContent")
+        page.evaluate("openTogether()")
+        assert page.wait_for("!document.getElementById('together-view').hidden && together.merged !== null")
+        page.evaluate("together.chosen = -1; updateTogetherStatus()")  # nothing chosen: the count of messages
+        assert page.evaluate("document.getElementById('status-pos').textContent") == "1 message · 1 of 1 session shown"
+        page.evaluate("showTogether(false)")
+        _send_to(writer, written, demo_decoder, 1, 1)  # header.sequence 0, then 1: changed in one message
+        badge = "document.querySelector('#detail [data-path=\"header.sequence\"] .count')"
+        title = page.wait_for(f"{badge} && {badge}.title.startsWith('changed') && {badge}.title", timeout=30) \
+            or page.evaluate(f"{badge} && {badge}.title")
+        assert title == "changed in 1 message of this session", title
+    finally:
+        writer.stop(60)
+
+
 # answers with a limit, in the browser viewer and in the VS Code pages ---------
 
 VSCODE = Path(__file__).resolve().parent.parent / "vscode"
