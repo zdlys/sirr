@@ -180,14 +180,49 @@ expected = 1
         assert "max 300 is outside what a u1 can hold (0 .. 255)" in text
         assert "'maybe' is not true or false" in text
         assert "is a structure" in text
-        assert {problem.line for problem in problems} == {1, 4, 7, 10, 14, 17}
+        # the line of the key a problem is about, else of the section (#9)
+        assert [problem.line for problem in problems] == [1, 5, 8, 12, 15, 17]
 
     def test_a_file_the_monitor_cannot_read(self, tmp_path: Path) -> None:
         path = tmp_path / "rules.ini"
         path.write_text("; comment\n\n[samples[2].value]\nmin = 5\nmax = 1\n", encoding="utf-8")
         (problem,) = check_rules(path, schema_fields(DEMO_SCHEMA)).problems
-        assert problem.line == 3 and problem.section == "samples[2].value"
+        assert problem.line == 4 and problem.section == "samples[2].value"  # the line of min (#9)
         assert "min must not be greater than max" in problem.message
+
+    def test_every_problem_of_the_file_at_once(self, tmp_path: Path) -> None:
+        """#9: the example of the issue. A syntax problem no longer ends the check: the five
+        problems are listed, each on the line of its key, and counted."""
+        path = tmp_path / "rules.ini"
+        path.write_text("[header.versoin]\nexpected = 1\n\n[sensors[*].temperature]\nmin = 125\nmax = -40\n\n"
+                        "[sensors[*].timestamp]\nnever_decreases = maybe\n\n"
+                        "[header.sensor_count]\nmax = ten\nfoo = 3\n", encoding="utf-8")
+        result = check_rules(path, schema_fields(IMHEX / "telemetry_message.expected.ksy"))
+        assert [str(problem) for problem in result.problems] == [
+            "  line 1    [header.versoin]  no such field in the schema (did you mean header.version?)",
+            "  line 5    [sensors[*].temperature]  min must not be greater than max",
+            "  line 9    [sensors[*].timestamp]  never_decreases: expected true or false, got 'maybe'",
+            "  line 12   [header.sensor_count]  max: expected a number, got 'ten'",
+            "  line 13   [header.sensor_count]  unknown key 'foo'",
+        ]
+        assert result.summary() == "5 problems found" and result.rules == 1
+        # no follow-up of a section with a syntax problem: its field is not looked for
+        path.write_text("[header.sensr_count]\nmax = ten\n", encoding="utf-8")
+        (problem,) = check_rules(path, schema_fields(IMHEX / "telemetry_message.expected.ksy")).problems
+        assert problem.line == 2 and "expected a number" in problem.message
+
+    def test_duplicates_are_listed_with_the_other_problems(self, tmp_path: Path) -> None:
+        path = tmp_path / "rules.ini"
+        path.write_text("[header.version]\nexpected = 1\n\n[header.version]\nexpected = 2\n\n"
+                        "[header.sensor_count]\nmax = 3\nmax = 4\n\n[header.flags.priority]\nmax = 300\n",
+                        encoding="utf-8")
+        result = check_rules(path, schema_fields(IMHEX / "telemetry_message.expected.ksy"))
+        assert [(problem.line, problem.section) for problem in result.problems] == [
+            (4, "header.version"), (9, "header.sensor_count"), (12, "header.flags.priority")]
+        assert "such as [header.version #label]" in result.problems[0].message
+        assert result.problems[1].message == "max is given twice (first on line 8): give each key once"
+        assert all(str(tmp_path) not in problem.message for problem in result.problems)
+        assert result.summary() == "3 problems found"
 
     def test_syntax_errors_without_a_schema(self, tmp_path: Path) -> None:
         path = tmp_path / "rules.ini"
@@ -208,6 +243,12 @@ class TestRulesCommands:
         assert "did you mean num_tags?" in capsys.readouterr().out
         assert main(["rules", "check", "nothing"]) == EXIT_CONFIG_ERROR
         assert "no protocol 'nothing'" in capsys.readouterr().err
+        # --table with a syntax problem: every problem, no tables (#9)
+        data.rules_path("demo").write_text("[num_tag]\nmax = 3\n\n[num_tags]\nmax = 1\nmax = 2\n", encoding="utf-8")
+        assert main(["rules", "check", "demo", "--table"]) == EXIT_CONFIG_ERROR
+        out = capsys.readouterr().out
+        assert "did you mean num_tags?" in out and "max is given twice (first on line 5)" in out
+        assert out.rstrip().endswith("2 problems found")
 
     def test_another_rules_file_of_the_protocol(self, data: DataFolder, capsys: pytest.CaptureFixture[str]) -> None:
         """--rules NAME: protocols/<p>/NAME.rules.ini. A name with no file is an error that lists
@@ -256,7 +297,8 @@ class TestRulesCommands:
         def editor(path: Path, command: list[str]) -> None:
             assert command == ["my-editor", "--wait"]
             opened.append(path)
-            path.write_text("[num_tags]\nmax = 3\n" if len(opened) > 1 else "[num_tag]\nmax = 3\n", encoding="utf-8")
+            first = "[num_tag]\nmax = 3\n\n[num_tags]\nmax = ten\n"
+            path.write_text("[num_tags]\nmax = 3\n" if len(opened) > 1 else first, encoding="utf-8")
 
         monkeypatch.setenv("VISUAL", "my-editor --wait")
         monkeypatch.setattr("sirr.protocols.editor.edit_file", editor)
@@ -266,6 +308,8 @@ class TestRulesCommands:
         assert [path.resolve() for path in opened] == [data.rules_path("demo").resolve()] * 2
         out = capsys.readouterr().out
         assert "did you mean num_tags?" in out and "OK: 1 rule active" in out
+        # every problem of a save, a syntax problem too (#9)
+        assert "line 5    [num_tags]  max: expected a number, got 'ten'" in out and "2 problems found" in out
 
     @staticmethod
     def _default_program(monkeypatch: pytest.MonkeyPatch, saves: list[str], target: Path) -> list[Path]:

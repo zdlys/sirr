@@ -12,6 +12,71 @@
   another protocol is chosen in it (before, it became "not saved"): Save puts the new line in
   place of the old one. (#4)
 
+- **VS Code, live Together tab:** on a port with no new message, `End` and the "↓ latest" button
+  did nothing until the next message came. They now select the last row at once, scroll to it and
+  follow again, as `End` does in the live session tab (#6).
+
+- **VS Code, a large session that has ended (#7):** a session of more than 100,000 messages
+  opened incomplete or empty. The header said 100,000 messages, End stopped at #100,000, and a
+  session of 660,000 messages showed no list for minutes. The tab got the first 100,000 messages
+  of the index and asked for the rest only while the session was recorded. It now asks for the
+  rest at once, also of an ended session, and the bar says how far the load is ("Loading…
+  200,000 of 660,000 messages"). Together had the same fault and is fixed too.
+- **VS Code, Rule hits (#10):** the Rule hits view had a row for each warning text. The text
+  holds the value, so one rule became many rows (`header.version` once for 3 and once for 0),
+  and a `never_decreases` rule a row for each break: 13 rules gave 201 rows and "+5,680 more".
+  The view now has one row for each section of the rules file, named as the file writes it
+  (`status.active #working`), most hits first, with its condition and its check in the tooltip;
+  a click shows the messages of that section, as the CodeLens of the rules file does. The line
+  in the tab names the rule broken most, "+N more" counts the rules, and its number stays the
+  warnings of all of them. When a recorded session ends, its rule hits are asked once more, so
+  that the line and the view are not left behind the Warnings count. Two sections with the
+  same field and the same condition (they differ only by their label or by an index) are one
+  row, as the CodeLens counts them.
+
+- **VS Code, live Together tab:** `r` (Reset) and `s` (New session) did nothing. They now act on
+  every port that the tab shows (D-57, #5). `s` keeps the sessions and starts the next ones. `r`
+  first asks in one question that names each port and its sessions; then every port starts its
+  next session, and only when every port did, the ended sessions go to the trash. If one port
+  cannot start its next session, nothing goes to the trash and a warning names that port. A port
+  of the tab where nothing is recorded now is left out and named.
+
+- **Rules check:** `sirr rules check` stopped at the first problem of some kinds (`min` above
+  `max`, a value that is not a number or not true or false, an unknown key, a `when` it cannot
+  read, a section or key given twice) and said "1 problem found"; the other problems of the
+  file, unknown fields too, were not shown. It now lists every problem of the file at once
+  and counts them: each section with such a problem is reported, and the other sections are
+  checked against the schema as well. Each problem is on the line of the key it is about
+  (`max = ten`: the line of `max`), else on the line of its section. A section or a key given
+  twice is said in SIRR's words, without the INI parser's text and the file's path; for a
+  section given twice the check says how to give one field several rules: a label,
+  `[field #label]`. `sirr rules edit` and VS Code's Problems view (at every save) show the same.
+  `sirr run` and `sirr send` still refuse a rules file with a problem, with its first problem;
+  `sirr run` now also names `sirr rules check NAME`, as `sirr send` did.
+
+- **Browser viewer, a session with no messages (#8):** a run started from the Monitor screen,
+  or any other session with no messages, still showed the message selected before in the
+  message panel: its title ("Message #77 of 3,026"), fields, payload and "Same moment in" line,
+  and the status bar kept "#77 of 3,026". A message of the session before that was still being
+  read could also come in after the empty session opened. Now the panel of an empty session says
+  "No messages in this session." and the status bar says "no message shown". In a running session
+  the first message is selected when it comes (with Follow on). With Follow paused no message is
+  selected, and no row of the earlier session's number is marked. A field chosen in an empty
+  session says "No messages in this session." instead of "Reading the session…". A session
+  whose messages the filters all hide still says "No messages.".
+
+- **Report server:** Stop sending ends only a send or replay that SIRR started (by the
+  server, an earlier server, a saved send or a terminal); for any other process it says so
+  and ends nothing. The server answers only requests to 127.0.0.1 or localhost, takes a
+  change only from its own page, and its viewer may not be shown inside another page.
+
+- **VS Code, a large session that has ended (#7):** a session of more than 100,000 messages
+  opened incomplete or empty. The header said 100,000 messages, End stopped at #100,000, and a
+  session of 660,000 messages showed no list for minutes. The tab got the first 100,000 messages
+  of the index and asked for the rest only while the session was recorded. It now asks for the
+  rest at once, also of an ended session, and the bar says how far the load is ("Loading…
+  200,000 of 660,000 messages"). Together had the same fault and is fixed too.
+
 ## 1.0.7
 
 - **License:** SIRR is licensed under the GNU General Public License, version 3 or later

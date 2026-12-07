@@ -126,28 +126,190 @@ def describe_rule(rule: Rule) -> dict[str, object]:
     return described
 
 
+@dataclass(frozen=True, slots=True)
+class RulesProblem:
+    """A problem of a rules file: its section ("" for the file), what is wrong, and the line
+    of the key it is about, else the line of the section (0 when not known)."""
+
+    section: str
+    message: str
+    line: int = 0
+
+    def __str__(self) -> str:
+        return f"[{self.section}] {self.message}" if self.section else self.message
+
+
+@dataclass(frozen=True, slots=True)
+class RulesFile:
+    """A rules file as read: its rules, every problem of it, and where each rule is."""
+
+    rules: list[Rule]
+    problems: list[RulesProblem]
+    # For each rule: "" gives the line of its section, a key the line of that key.
+    lines: list[dict[str, int]]
+
+
 def load_rules(path: str | Path) -> list[Rule]:
+    """The rules of a rules file, for a run or a send: a file with a problem is refused
+    with its first problem (``sirr rules check`` lists them all)."""
+    read = read_rules(path)
+    if read.problems:
+        raise RulesError(str(read.problems[0]))
+    return read.rules
+
+
+def read_rules(path: str | Path) -> RulesFile:
+    """Every rule of a rules file and every problem of it, in the order of the lines. A
+    section with a problem gives no rule. Raises ``RulesError`` only when the file cannot be
+    read at all."""
     path = Path(path)
-    parser = configparser.ConfigParser(interpolation=None)
     try:
-        with path.open(encoding="utf-8-sig") as file:  # also as saved by Notepad with a BOM
-            parser.read_file(file)
+        text = path.read_text(encoding="utf-8-sig")  # also as saved by Notepad with a BOM
     except FileNotFoundError:
         raise RulesError(f"rules file not found: {path}") from None
     except (OSError, UnicodeDecodeError) as exc:
         raise RulesError(f"cannot read rules file {path}: {exc}") from exc
-    except configparser.Error as exc:
-        raise RulesError(f"invalid INI syntax in {path}: {exc}") from exc
 
-    if parser.defaults():
-        raise RulesError(f"{path}: [DEFAULT] section is not supported")
-    rules = [_parse_rule(section, parser[section]) for section in parser.sections()]
+    layout = _Layout(text)
+    parser = configparser.ConfigParser(interpolation=None)
+    try:
+        parser.read_string(text, source=str(path))
+        whole = not parser.defaults()
+    except configparser.Error:
+        whole = False
+    problems: list[RulesProblem] = []
+    failed: set[str] = set()
+    if not whole:
+        # The INI parser stops at the first duplicate or unreadable line. Its problems are
+        # found here instead, all of them; their lines (a duplicate section: all of its
+        # lines) are left out, and the rest is read again, so every other section is
+        # checked too. A file the INI parser reads is never changed by this.
+        problems += layout.problems
+        failed = layout.failed
+        parser = configparser.ConfigParser(interpolation=None)
+        try:
+            parser.read_string(layout.cleaned(), source=str(path))
+        except configparser.Error as exc:
+            return RulesFile([], [RulesProblem("", f"invalid INI syntax in {path}: {exc}")], [])
+        if parser.defaults():
+            return RulesFile([], [RulesProblem("", f"{path}: [DEFAULT] section is not supported")], [])
+
+    rules: list[Rule] = []
+    lines: list[dict[str, int]] = []
     seen: dict[str, str] = {}
-    for section, rule in zip(parser.sections(), rules, strict=True):
+    for section in parser.sections():
+        places = layout.places(section)
+        rule, found = _parse_rule(section, parser[section])
+        problems += [RulesProblem(section, message, places.get(key) or places.get("", 0))
+                     for key, message in found]
+        if rule is None or section in failed:
+            continue
         if rule.id in seen:
-            raise RulesError(f"[{section}] the same rule as [{seen[rule.id]}] ({rule.id})")
+            problems.append(RulesProblem(section, f"the same rule as [{seen[rule.id]}] ({rule.id})",
+                                         places.get("", 0)))
+            continue
         seen[rule.id] = section
-    return rules
+        rules.append(rule)
+        lines.append(places)
+    problems.sort(key=lambda problem: problem.line)
+    return RulesFile(rules, problems, lines)
+
+
+@dataclass
+class _Section:
+    name: str
+    line: int
+    keys: dict[str, int]  # the line of each key
+    dropped: bool = False  # left out when the file is read again: [DEFAULT], a section again
+
+
+class _Layout:
+    """Where the sections and keys of a rules file are, and its problems as an INI file
+    (a duplicate section or key, an unreadable line, a [DEFAULT] section, a line before
+    the first section), found the way ``configparser`` reads it."""
+
+    def __init__(self, text: str) -> None:
+        self.lines = text.split("\n")
+        self.sections: list[_Section] = []
+        self.problems: list[RulesProblem] = []
+        self.failed: set[str] = set()  # sections with a duplicate key or an unreadable line
+        self.blank: set[int] = set()  # the line numbers left out when the file is read again
+        first: dict[str, _Section] = {}
+        section: _Section | None = None
+        key: str | None = None  # the key whose value can go on in more indented lines
+        drop_key = False  # ... when that value is left out
+        indent = 0
+        outside = False
+        for number, line in enumerate(self.lines, start=1):
+            clean = line.strip()
+            if not clean or clean.startswith(("#", ";")):
+                continue
+            level = len(line) - len(line.lstrip())
+            if section is not None and key and level > indent:
+                if drop_key or section.dropped:
+                    self.blank.add(number)
+                continue
+            indent = level
+            header = configparser.ConfigParser.SECTCRE.match(clean)
+            if header:
+                name = header.group("header")
+                section, key, drop_key = _Section(name, number, {}), None, False
+                self.sections.append(section)
+                if name == configparser.DEFAULTSECT:
+                    section.dropped = True
+                    self.problems.append(RulesProblem(name, "section is not supported: each section is "
+                                                      "the field of a rule, such as [header.version]", number))
+                elif name in first:
+                    section.dropped = True
+                    path = name.split("#")[0].strip()
+                    self.problems.append(RulesProblem(
+                        name, f"the section is already on line {first[name].line}: for several rules on "
+                        f"one field, give each section its own label, such as [{path} #label]", number))
+                else:
+                    first[name] = section
+                if section.dropped:
+                    self.blank.add(number)
+                continue
+            if section is None:
+                if not outside:
+                    self.problems.append(RulesProblem("", f"'{clean}' is before the first [section]: each rule "
+                                                      "starts with its field in brackets, such as [header.version]",
+                                                      number))
+                    outside = True
+                self.blank.add(number)
+                continue
+            option = configparser.ConfigParser.OPTCRE.match(clean)
+            name = option.group("option").rstrip().lower() if option else ""
+            if section.dropped:
+                self.blank.add(number)
+                key = name if option else key
+            elif not name:
+                self.problems.append(RulesProblem(section.name, f"cannot read '{clean}': each line of a rule "
+                                                  "is key = value", number))
+                self.failed.add(section.name)
+                self.blank.add(number)
+                key, drop_key = (None, False) if option else (key, True)
+            elif name in section.keys:
+                self.problems.append(RulesProblem(section.name, f"{name} is given twice (first on line "
+                                                  f"{section.keys[name]}): give each key once", number))
+                self.failed.add(section.name)
+                self.blank.add(number)
+                key, drop_key = name, True
+            else:
+                section.keys[name] = number
+                key, drop_key = name, False
+
+    def cleaned(self) -> str:
+        """The text without the lines of the problems, each left empty (the lines keep their numbers)."""
+        return "\n".join("" if number in self.blank else line
+                         for number, line in enumerate(self.lines, start=1))
+
+    def places(self, name: str) -> dict[str, int]:
+        """The line of a section (key "") and of each of its keys; the first section of that name."""
+        for section in self.sections:
+            if section.name == name and not section.dropped:
+                return {"": section.line, **section.keys}
+        return {}
 
 
 def split_section(section: str) -> tuple[tuple[str | int, ...], str]:
@@ -162,40 +324,56 @@ def split_section(section: str) -> tuple[tuple[str | int, ...], str]:
     return parse_path(path), label or ""
 
 
-def _parse_rule(section: str, values: configparser.SectionProxy) -> Rule:
-    unknown = set(values) - _KNOWN_KEYS
-    if unknown:
-        raise RulesError(f"[{section}] unknown key '{sorted(unknown)[0]}'")
-    if not set(values) & _CHECKS:
-        raise RulesError(f"[{section}] needs at least one of: expected, min, max, never_decreases")
-    pattern, label = split_section(section)
+def _parse_rule(section: str, values: configparser.SectionProxy) -> tuple[Rule | None, list[tuple[str, str]]]:
+    """The rule of a section, None when it has a problem; and every problem of it, each with
+    the key it is about ("" for the section)."""
+    problems: list[tuple[str, str]] = []
+    unknown = [key for key in values if key not in _KNOWN_KEYS]
+    problems += [(key, f"unknown key '{key}'") for key in unknown]
+    if not unknown and not set(values) & _CHECKS:
+        problems.append(("", "needs at least one of: expected, min, max, never_decreases"))
+    pattern: tuple[str | int, ...] | None = None
+    label = ""
+    try:
+        pattern, label = split_section(section)
+    except RulesError as exc:
+        problems.append(("", str(exc).removeprefix(f"[{section}] ")))
     when = None
-    if "when" in values:
+    if "when" in values and pattern is not None:
         try:
             when = Condition.build(values["when"], pattern)
         except ConditionError as exc:
-            raise RulesError(f"[{section}] when: {exc}") from None
+            problems.append(("when", f"when: {exc}"))
 
     expected: tuple[str, ...] = ()
     if "expected" in values:
         expected = tuple(item.strip() for item in values["expected"].split(","))
         if not all(expected):
-            raise RulesError(f"[{section}] expected: empty value in '{values['expected']}'")
-    minimum = _parse_bound(section, "min", values.get("min"))
-    maximum = _parse_bound(section, "max", values.get("max"))
+            problems.append(("expected", f"expected: empty value in '{values['expected']}'"))
+    bounds: list[int | float | None] = []
+    for key in ("min", "max"):
+        try:
+            bounds.append(_parse_bound(key, values.get(key)))
+        except RulesError as exc:
+            problems.append((key, str(exc)))
+            bounds.append(None)
+    minimum, maximum = bounds
     if minimum is not None and maximum is not None and minimum > maximum:
-        raise RulesError(f"[{section}] min must not be greater than max")
+        problems.append(("min", "min must not be greater than max"))
     never_decreases = False
     if "never_decreases" in values:
         state = configparser.ConfigParser.BOOLEAN_STATES.get(values["never_decreases"].strip().lower())
         if state is None:
-            raise RulesError(f"[{section}] never_decreases: expected true or false, "
-                             f"got '{values['never_decreases']}'")
-        never_decreases = state
-    return Rule(pattern, expected, minimum, maximum, never_decreases, label, when)
+            problems.append(("never_decreases", "never_decreases: expected true or false, "
+                             f"got '{values['never_decreases']}'"))
+        else:
+            never_decreases = state
+    if problems or pattern is None:
+        return None, problems
+    return Rule(pattern, expected, minimum, maximum, never_decreases, label, when), problems
 
 
-def _parse_bound(section: str, key: str, value: str | None) -> int | float | None:
+def _parse_bound(key: str, value: str | None) -> int | float | None:
     if value is None:
         return None
     try:
@@ -203,9 +381,9 @@ def _parse_bound(section: str, key: str, value: str | None) -> int | float | Non
             return int(value, 0)
         number = float(value)
     except ValueError:
-        raise RulesError(f"[{section}] {key}: expected a number, got '{value}'") from None
+        raise RulesError(f"{key}: expected a number, got '{value}'") from None
     if not math.isfinite(number):
-        raise RulesError(f"[{section}] {key}: must be finite, got '{value}'")
+        raise RulesError(f"{key}: must be finite, got '{value}'")
     return number
 
 

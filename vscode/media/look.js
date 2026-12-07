@@ -9,7 +9,9 @@
    - none while the tab is hidden (VS Code tells the page: "visible"); when it is shown
      again, one at once: it gets everything it missed (in parts when it is large);
    - an answer is used only when it belongs to the latest look and to what the tab has now
-     (the same path, the same count and the same first data file): liveFresh.
+     (the same path, the same count and the same first data file): liveFresh;
+   - the next look follows while the session is recorded, and at once while the index comes in
+     parts, also for a session that has ended (liveAgain).
    A look that gets no answer within LOOK_TIMEOUT_MS is given up; its answer is not used.
 
    The names here are global in the page: they must not be used by session.js or together.js.
@@ -67,6 +69,16 @@ function liveShown(L, visible) {
   if (L.busy) { L.again = true; return false; }
   L.missed = false;
   return true;
+}
+
+/** Whether the tab looks again after a look: while its session is recorded (`running`), and
+    while the index comes in parts (`more`), also of a session that has ended. */
+function liveAgain(running, more) { return Boolean(running || more); }
+
+/** The text of the bar while the first index of a tab comes in parts: "Loading… 200,000 of
+    660,000 messages" (`have` of `count`). */
+function loadingText(have, count) {
+  return `Loading… ${have.toLocaleString("en-US")} of ${count.toLocaleString("en-US")} messages`;
 }
 
 /** Whether the answer of look `sent` ({no, path, from, first}) may be used now: it is the
@@ -267,8 +279,10 @@ const TAB_KEYS = [
   { group: 2, key: "w", what: "what changes in this session, in the Field panel", session: true },
   { group: 2, key: "e", what: "open every field of the message", session: true, together: "open every field, in every column" },
   { group: 2, key: "c", what: "close every field of the message", session: true, together: "close every field, in every column" },
-  { group: 3, key: "s", what: "New session: keep this one, start the next (live view)", session: true },
-  { group: 3, key: "r", what: "Reset: move this session to the trash, start the next (live view; asks first)", session: true },
+  { group: 3, key: "s", what: "New session: keep this one, start the next (live view)", session: true,
+    together: "New session on every port of the tab: keep these, start the next (live)" },
+  { group: 3, key: "r", what: "Reset: move this session to the trash, start the next (live view; asks first)", session: true,
+    together: "Reset every port of the tab: these sessions to the trash, start the next (live; asks first)" },
   { group: 4, key: "t", what: "Together: the sessions recorded at the same time", session: true },
   { group: 4, key: "p", what: "the bytes of the selected message", session: true, together: "the bytes of the selected row's message" },
   { group: 4, key: "?", what: "this guide (? or Esc closes it)", session: true, together: true },
@@ -312,7 +326,7 @@ function keysKey(event) {
   return true;
 }
 
-if (typeof module !== "undefined") module.exports = { liveParts, liveLooker, liveMay, liveDone, liveShown, liveFresh, LOOK_TIMEOUT_MS,
+if (typeof module !== "undefined") module.exports = { liveParts, liveLooker, liveMay, liveDone, liveShown, liveFresh, liveAgain, loadingText, LOOK_TIMEOUT_MS,
   timelineBins, timelineOn, timelineOf, listGeometry, TL_BINS, LIST_MAX_PX,
   lookTimes, timed, timesBegin, timesAdd, timesSet, timesEnd, timesFrame, timesLine, LOOK_TIMES_MS,
   KEY_GROUPS, TAB_KEYS, tabKeys, keysGuideHtml };

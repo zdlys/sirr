@@ -122,7 +122,7 @@ class RuleHitsView {
   }
   /** Drawn again only when what it shows changed. */
   show(state) {
-    const key = state ? JSON.stringify([state.path, state.hits, state.info, state.rule, state.noRules]) : "";
+    const key = state ? JSON.stringify([state.path, state.sections, state.rule, state.noRules]) : "";
     this.state = state || null;
     if (key !== this.key) { this.key = key; this._change.fire(undefined); }
   }
@@ -131,15 +131,16 @@ class RuleHitsView {
     const path = this.state && this.state.path;
     return ruleHitsRows(this.state).map((row, i) => {
       const item = new vscode.TreeItem(row.label);
-      item.id = `${i}:${row.hit || row.label}`;  // a rule keeps its row while its count (in the label) grows
+      item.id = `${i}:${row.hit ? `${row.hit.field} ${row.hit.when}` : row.label}`;  // a rule keeps its row while its count (in the label) grows
       if (row.description) item.description = row.description;
       if (row.tooltip) item.tooltip = row.tooltip;
       if (row.icon) item.iconPath = iconOfRow(row.icon);
       if (row.context) item.contextValue = row.context;
       if (row.hit) {
-        item.command = { command: "sirr.ruleHits.filter", title: "Show only its messages", arguments: [path, row.hit] };
-        // the menu's "Open the rule in the rules file" takes {session, field, message}, as the tab's menu gave it
-        Object.assign(item, { session: path, field: row.field, message: row.message });
+        // a click filters the tab by the rule's section (again: all messages again)
+        item.command = { command: "sirr.ruleHits.filter", title: "Show only its messages", arguments: [path, row.on ? null : row.hit] };
+        // the menu's "Open the rule in the rules file" takes {session, field, when}
+        Object.assign(item, { session: path, field: row.field, when: row.when });
       }
       return item;
     });
@@ -662,12 +663,13 @@ function registerSessionCommands(context, tabs) {
     tabs.tell(ctx.session, name);
   };
   const commands = {
-    // a rule of the Rule hits view: the tab shows only its messages (again: all), as a click in its
-    // list did; the focus goes back to the tab, so that its keys keep working
-    "sirr.ruleHits.filter": (path, id) => {
+    // a rule of the Rule hits view: the tab shows only the messages of its section of the rules
+    // file, as the CodeLens does (null: all again); the focus goes back to the tab, so that its
+    // keys keep working
+    "sirr.ruleHits.filter": (path, section) => {
       const tab = path ? tabs.tabs.get(path) : null;
       if (!tab) return;
-      tabs.tell(path, "hit", id);
+      tabs.tell(path, "rules", section || null);
       tab.panel.reveal(tab.panel.viewColumn, false);
     },
     "sirr.session.next": need("next"),

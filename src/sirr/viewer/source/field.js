@@ -264,7 +264,10 @@ function renderChangeSummary() {
   $("change-count").textContent = "";
   if (!chart) return;
   const changes = chart.result && chart.result.changes;
-  if (!changes) { box.append(el("h2", {}, chart.path), el("p", { class: "muted" }, "Reading the session…")); return; }
+  if (!changes) {  // runChart reads nothing in a session with no message
+    box.append(el("h2", {}, chart.path), el("p", { class: "muted" }, state.session && !state.session.count ? "No messages in this session." : "Reading the session…"));
+    return;
+  }
   const single = changes.fields.every(field => field.relative === "");
   box.append(el("h2", {}, `${single ? "Field" : "Structure"} ${changes.path}`));
   const facts = [["Changed in", `${plural(changes.changes, "message")} of ${changes.compared.toLocaleString("en-US")} compared (${percent(changes.changes, changes.compared)})`]];
@@ -458,7 +461,14 @@ $("chart-canvas").addEventListener("click", event => {
 $("chart-close").addEventListener("click", () => closeChart());
 
 async function select(row, center = false) {
-  if (!state.rows.length) { $("detail-title").textContent = "Message"; $("detail").textContent = "No messages."; return; }
+  if (!state.rows.length) {  // nothing to show: no message of the session shown before stays (#8)
+    state.selected = -1;
+    ++state.selection;  // a message of an earlier selection still being read is not shown
+    $("detail-title").textContent = "Message";
+    $("detail").textContent = state.session.count ? "No messages." : "No messages in this session.";  // filtered out, or none
+    updateStatus();
+    return;
+  }
   row = Math.max(0, Math.min(state.rows.length - 1, row));
   // Choosing another message than the newest of a running session pauses following it.
   if (live.timer && live.follow && !live.selecting && row !== state.rows.length - 1) setFollow(false);
