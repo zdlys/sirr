@@ -271,14 +271,21 @@ def test_a_change_is_a_change_of_the_command_line() -> None:
     assert run(f"F.sendDirty({json.dumps(DEFAULTS)})") is False
 
 
+def test_only_a_form_of_a_saved_line_with_changes_asks_on_close() -> None:
+    clean = {**DEFAULTS, "cleanLine": run(f"F.shellJoin(F.sendWords({json.dumps(DEFAULTS)}))")}
+    line = {"origin": {"file": "bench", "line": 2}}
+    assert run(f"F.asksOnClose({json.dumps({**clean, **line, 'rate': '20'})})") is True
+    assert run(f"F.asksOnClose({json.dumps({**clean, **line})})") is False         # no changes
+    assert run(f"F.asksOnClose({json.dumps({**clean, 'rate': '20'})})") is False    # never saved ("ad hoc")
+
+
 def test_the_question_when_a_form_with_changes_is_closed() -> None:
-    ad_hoc = run(f"F.closeQuestion({json.dumps({**DEFAULTS, 'port': '5005'})})")
-    assert ad_hoc == {"message": "Save the changes to the send form demo → 127.0.0.1:5005?",
-                      "detail": "Save keeps the send in the Send tree, under → 127.0.0.1:5005. Don't save drops them. "
-                                "Cancel opens the form again with them."}
-    line = run(f"F.closeQuestion({json.dumps({**DEFAULTS, 'port': '', 'origin': {'file': 'bench', 'line': 2}})})")
-    assert line["message"] == "Save the changes to the send form demo → 127.0.0.1:PORT?"
-    assert line["detail"].startswith("Save puts them in place of its line (saved send bench, line 2).")
+    line = run(f"F.closeQuestion({json.dumps({**DEFAULTS, 'port': '5005', 'origin': {'file': 'bench', 'line': 2}})})")
+    assert line == {"message": "Save the changes to the send form demo → 127.0.0.1:5005?",
+                    "detail": "Save puts them in place of its line (saved send bench, line 2). Don't save drops them. "
+                              "Cancel opens the form again with them."}
+    assert run(f"F.closeQuestion({json.dumps({**DEFAULTS, 'port': ''})})")["message"] == \
+        "Save the changes to the send form demo → 127.0.0.1:PORT?"
 
 
 def test_the_page_answers_save_as_a_click_on_save_with_the_values_typed_last() -> None:
@@ -418,7 +425,7 @@ def test_closing_a_form_with_changes_asks(answer: str | None, port: str, save_an
     got = _panels(f"""
       answers = [{json.dumps(answer)}];
       if ({json.dumps(save_answer)} === null) saveAnswer = null;
-      await sends.open({{ protocol: "demo", port: {json.dumps(port)} }});
+      await sends.open({{ protocol: "demo", port: {json.dumps(port)}, origin: {{ file: "127-0-0-1-5005", line: 1 }} }});
       await panels[0].handlers.onChange({{ rate: "20" }});
       panels[0].dispose();
       await sends.asking;
@@ -438,17 +445,40 @@ def test_closing_a_form_with_changes_asks(answer: str | None, port: str, save_an
         assert got["again"] is None
 
 
+def test_a_form_that_was_never_saved_closes_without_a_question() -> None:
+    """It keeps its ● while it has changes; closing it drops them, as before issue #4. Once it is
+    saved in its tab it is a form of a saved line: from then on closing it with changes asks."""
+    got = _panels("""
+      answers = ["cancel"];
+      await sends.open({ protocol: "demo", port: "5005" });
+      await panels[0].handlers.onChange({ rate: "20" });
+      const title = panels[0].title;
+      panels[0].dispose();
+      await sends.asking;
+      const never = [log.length, panels.length, sends.forms.size];
+      await sends.open({ protocol: "demo", port: "5006" });
+      await panels[1].handlers.onAct("saveto", "", {});           // saved once in this tab
+      await panels[1].handlers.onChange({ rate: "30" });
+      panels[1].dispose();
+      await sends.asking;
+      return [title, never, log, panels.length, panels[2] && panels[2].title];""")
+    assert got == ["● send · demo → 5005", [0, 1, 0],
+                   [["saved", "sirr send demo --port 5006"], ["asked", "Save the changes to the send form demo → 127.0.0.1:5006?"]],
+                   3, "● send · demo → 5006"]
+
+
 def test_several_closed_forms_ask_one_after_the_other_and_not_while_the_window_closes() -> None:
     got = _panels("""
       answers = ["discard", "discard"];
-      await sends.open({ protocol: "demo", port: "5005" });
-      await sends.open({ protocol: "demo", port: "5006" });
+      const line = { file: "127-0-0-1-5005", line: 1 };
+      await sends.open({ protocol: "demo", port: "5005", origin: line });
+      await sends.open({ protocol: "demo", port: "5006", origin: line });
       for (const form of panels) await form.handlers.onChange({ rate: "20" });
       panels[0].dispose(); panels[1].dispose();
       await sends.asking;
       const asked = log.length;
       sends.closing = true;
-      await sends.open({ protocol: "demo", port: "5007" });
+      await sends.open({ protocol: "demo", port: "5007", origin: line });
       await panels[2].handlers.onChange({ rate: "20" });
       panels[2].dispose();
       await sends.asking;

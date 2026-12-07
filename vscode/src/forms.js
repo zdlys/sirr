@@ -515,15 +515,20 @@ const sendChanged = s => typeof s.savedLine === "string" && shellJoin(sendWords(
     (the command line leaves it out). */
 const sendDirty = s => typeof s.cleanLine === "string" && shellJoin(sendWords(s)) !== s.cleanLine;
 
-/** Issue #4: the question when a form with changes that are not saved was closed (VS Code
-    closes the tab first: Cancel opens it again). Save / Don't save are the buttons; VS Code adds
+/** Issue #4: closing the form asks about its changes: only a form of a saved line (opened from
+    one, or saved once in its tab) that has changes. A form that was never saved closes without
+    a question (its ● still shows its changes). */
+const asksOnClose = s => Boolean(s.origin && typeof s.origin === "object") && sendDirty(s);
+
+/** Issue #4: the question when a form of a saved line with changes was closed (VS Code closes
+    the tab first: Cancel opens it again). Save / Don't save are the buttons; VS Code adds
     Cancel. */
 function closeQuestion(s) {
   const target = `${String(s.host || "").trim() || "127.0.0.1"}:${String(s.port || "").trim() || "PORT"}`;
-  const where = !s.origin || s.origin === "ad hoc" ? `Save keeps the send in the Send tree, under → ${target}.`
-    : `Save puts them in place of its line (saved send ${s.origin.file}, line ${s.origin.line}).`;
+  const origin = s.origin && typeof s.origin === "object" ? s.origin : { file: "", line: "" };
   return { message: `Save the changes to the send form ${s.protocol} → ${target}?`,
-           detail: `${where} Don't save drops them. Cancel opens the form again with them.` };
+           detail: `Save puts them in place of its line (saved send ${origin.file}, line ${origin.line}). `
+                   + "Don't save drops them. Cancel opens the form again with them." };
 }
 
 /** The top line's right end: where the form comes from, Save, the state (a pill: green with
@@ -646,5 +651,5 @@ const FORMS = { esc, shellWord, shellJoin, chosenOf, listenRules, listenRulesCho
                 listenWords, listenCommand, listenBody, isPort, NAME, sendBody, sendWords, sendCommand, sendProblem,
                 sendStateOfArgs, previewColumns, page, listenForm, listenParts, sendToForm, sendToParts, nameForm,
                 nameCommand, nameNote, nameTitle, savePickItems, sendForm, sendParts, mergeSendValues, destNote, destHtml, setRows, previewTable, originText,
-                sendHead, lastSentLine, sendChanged, sendDirty, closeQuestion };
+                sendHead, lastSentLine, sendChanged, sendDirty, asksOnClose, closeQuestion };
 if (typeof module !== "undefined") module.exports = FORMS;

@@ -5,8 +5,10 @@
 - **VS Code, send form:** the only way to save a form was its Save button, and closing a form
   dropped its changes without a word. Now Ctrl+S (Cmd+S on macOS) saves the form while it is the
   active tab, and says what is missing when it cannot be saved yet. A form with changes that
-  are not saved has ● before its tab title; closing it asks Save / Don't save / Cancel (VS Code
-  closes the tab first, so Cancel opens the form again with the changes). (#4)
+  are not saved has ● before its tab title. Closing a form of a saved line (opened from one, or
+  saved once in its tab) with changes asks Save / Don't save / Cancel (VS Code closes the tab
+  first, so Cancel opens the form again with the changes); a form that was never saved closes
+  without a question, as before. (#4)
 
 ## 1.0.7
 

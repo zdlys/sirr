@@ -8,7 +8,8 @@
    time and what is left, from the shared look at /api/sends (src/sendsWatch.js); a line above
    the preview says which message went out last; at the end a note says how it ended.
    Issue #4: Ctrl+S / Cmd+S saves the active form as its Save does; a form with changes that are
-   not saved has ● before its title, and closing it asks Save / Don't save / Cancel. */
+   not saved has ● before its title; closing a form of a saved line with changes asks Save /
+   Don't save / Cancel (a form that was never saved closes without a question). */
 "use strict";
 
 const fs = require("fs");
@@ -298,7 +299,7 @@ class SendPanels {
       },
       onDispose: () => {
         clearTimeout(timer); this.forms.delete(key); this.ui.changed();
-        if (F.sendDirty(state) && !this.closing) this.closed(state, protocols);
+        if (F.asksOnClose(state) && !this.closing) this.closed(state, protocols);
       },
     }, { retain: true, icon: "sending" });
     this.forms.set(key, { state, form, refresh });
@@ -338,10 +339,10 @@ class SendPanels {
     return false;
   }
 
-  /** Issue #4: a form with changes that are not saved was closed. VS Code tells only after the
-      tab is closed (nothing can keep it open), so the question comes then. Save: saved as its
-      Save does; when it cannot be saved (a problem of the form, or the server's), the form opens
-      again with the changes and says why. Don't save: the changes are dropped. Cancel (or Esc):
+  /** Issue #4: a form of a saved line with changes that are not saved was closed (asksOnClose).
+      VS Code tells only after the tab is closed (nothing can keep it open), so the question
+      comes then. Save: saved as its Save does; when it cannot be saved (a problem of the form,
+      or the server's), the form opens again with the changes and says why. Don't save: the changes are dropped. Cancel (or Esc):
       the form opens again with the changes. Several closed forms ask one after the other. */
   closed(state, protocols) {
     const ask = async () => {
