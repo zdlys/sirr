@@ -1188,6 +1188,7 @@ const served = {};     // path -> the end of the index the page got
 const lives = [];      // the looks of each /api/live request: [{path, from}]
 const posted = [];     // what the page told the extension (state, ended)
 const hitsPosted = []; // the rule hits it told the extension (the Rule hits view)
+const keysPosted = []; // the keys it gave the extension to act on (s, r)
 var hitsOf = count => ({ hits: [], rules: 0, more: 0, other: 0, fields: [] });  // the overview of a session of `count` messages
 function liveAnswer(looks) {
   let budget = BUDGET;
@@ -1227,6 +1228,7 @@ var acquireVsCodeApi = () => ({
       setTimeout(() => deliver({ type: "reply", id: m.id, ok: true, data }), 2);
     } else if (m.type === "state" || m.type === "ended") posted.push({ type: m.type, count: m.count, running: m.running, ...(m.gone ? { gone: true } : {}) });
     else if (m.type === "hits") hitsPosted.push(m);
+    else if (m.type === "key") keysPosted.push(m);
   },
 });
 /** `then()` once the page has been quiet for a while (no message either way). */
@@ -4016,7 +4018,7 @@ def test_save_and_reset_in_the_menu_of_a_live_tab_and_the_palette() -> None:
     assert _title_icons(live) == TITLE_ICONS[True] and len(_title_icons(live, more=True)) <= 8
     # the Command Palette while a live tab is active; no keybinding (the page forwards s and r)
     palette = {m["command"]: m["when"] for m in manifest["menus"]["commandPalette"]}
-    assert palette["sirr.session.save"] == palette["sirr.session.reset"] == "sirr.sessionLive"
+    assert palette["sirr.session.save"] == palette["sirr.session.reset"] == "sirr.sessionLive || sirr.togetherTabLive"  # D-57: also Together
     assert not [k for k in manifest["keybindings"] if k["command"] in ("sirr.session.save", "sirr.session.reset")]
 
 

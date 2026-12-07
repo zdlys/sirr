@@ -2,6 +2,8 @@
 
 ## Not released yet
 
+- Live Together tab: New session and Reset… are also in its "…" menu and the Command Palette, as in a live session tab; they act on every port the tab shows, as `s` and `r` (D-57).
+
 - A live view whose run ended without a message (after Reset and Stop, or a Stop alone) closes by itself and the status bar says why: SIRR keeps no empty session. It stayed with a red message, buttons that failed ("not a session folder") and "the session is kept" in the Output. A live Together tab whose sessions all ended so closes too.
 
 - A data folder of 0.18 or before stopped the extension with "sirr report --serve ended with

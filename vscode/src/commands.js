@@ -491,6 +491,9 @@ function registerCommands(context, api, views, output, refresh, tools, rules, se
       in a modal question; the ended sessions go to the trash. */
   async function switchSessions(action, ctx) {
     if (ctx && ctx.together) return switchTogether(action, ctx.together);
+    // D-57: the "…" menu or the Command Palette of the active Together tab: as its key (its page
+    // sends its sessions, then switchTogether as above)
+    if (!(ctx && ctx.session) && sessions.togetherTabs && sessions.togetherTabs.press(action === "reset" ? "r" : "s")) return null;
     const tab = sessions.tabOf(ctx);
     const path = ctx && ctx.session ? String(ctx.session) : tab ? String(tab.path) : null;
     if (!path) { vscode.window.showInformationMessage("SIRR: open a live view first (a port that listens in Monitor)."); return null; }

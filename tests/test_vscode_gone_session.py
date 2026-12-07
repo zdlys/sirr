@@ -71,7 +71,7 @@ settled(() => print(JSON.stringify(posted)));
 # The extension's side, with a fake vscode ------------------------------------------------
 
 FAKE_VSCODE = r"""
-const log = [];
+const log = [], contexts = {};
 class Emitter { constructor() { this.handlers = []; this.event = h => { this.handlers.push(h); return { dispose() {} }; }; }
                 fire(v) { for (const h of this.handlers) h(v); } dispose() {} }
 const panels = [];
@@ -83,7 +83,7 @@ function makePanel(viewType, title) {
                onDidReceiveMessage: received.event },
     onDidChangeViewState: viewState.event, onDidDispose: disposed.event,
     reveal() {}, dispose() { if (panel.disposed) return; panel.disposed = true; disposed.fire(); },
-    receive: m => received.fire(m),
+    receive: m => received.fire(m), fireViewState: () => viewState.fire({ webviewPanel: panel }),
   };
   panels.push(panel);
   return panel;
@@ -99,7 +99,7 @@ const vscode = {
     showInformationMessage: async m => { log.push(["info", m]); },
     showWarningMessage: async (m, o) => { log.push(["question", m]); },
   },
-  commands: { executeCommand: async (...args) => { if (args[0] !== "setContext") log.push(["command", ...args]); } },
+  commands: { executeCommand: async (...args) => { if (args[0] === "setContext") contexts[args[1]] = args[2]; else log.push(["command", ...args]); } },
   workspace: { getConfiguration: () => ({ get: (k, d) => d }), onDidChangeConfiguration: () => ({ dispose() {} }),
                registerTextDocumentContentProvider: () => ({ dispose() {} }) },
 };

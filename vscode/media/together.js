@@ -239,6 +239,7 @@ if (typeof acquireVsCodeApi === "function") (function page() {
     if (m.type === "select") { selectMessage(String(m.path), Number(m.n)); return; }  // Show bytes from a menu: that message first
     if (m.type === "focus") { $("list").focus(); return; }  // after p: the keys stay with Together
     if (m.type === "keys") { keysToggle("together"); return; }  // SIRR: Show the keys
+    if (m.type === "press" && (m.key === "s" || m.key === "r")) { switchKey(m.key); return; }  // New session, Reset… of the "…" menu, the palette
     if (m.type === "visible") { if (liveShown(L, Boolean(m.visible)) && (T.sessions.some(s => s.running) || !T.loaded)) want(); return; }
     if (m.type === "open") {
       T.title = m.title; T.live = Boolean(m.live); T.follow = T.live; T.moment = m.moment || 0;
@@ -619,11 +620,13 @@ if (typeof acquireVsCodeApi === "function") (function page() {
     }
     else if (k === "e") { event.preventDefault(); foldAll(T.fold, true); columnsNow(); }  // E and c, as in the session tab
     else if (k === "c") { event.preventDefault(); foldAll(T.fold, false); columnsNow(); }
-    else if (k === "s" || k === "r") {  // New session and Reset, on every port of the tab (D-57): the extension asks and acts
-      event.preventDefault();
-      vscode.postMessage({ type: "key", key: k, sessions: T.sessions.map(s => ({ path: s.path, count: s.count, running: s.running })) });
-    }
+    else if (k === "s" || k === "r") { event.preventDefault(); switchKey(k); }  // New session and Reset, on every port of the tab (D-57)
     else if (k === "?") { event.preventDefault(); keysToggle("together"); }  // the keys guide
   });
+  /** s and r (D-57), also from the "…" menu and the Command Palette ("press"): the extension asks
+      and acts on every port of the tab's sessions. */
+  function switchKey(k) {
+    vscode.postMessage({ type: "key", key: k, sessions: T.sessions.map(s => ({ path: s.path, count: s.count, running: s.running })) });
+  }
   vscode.postMessage({ type: "ready" });
 })();

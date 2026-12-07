@@ -31,6 +31,9 @@ function togetherHtml(nonceText, cspSource, uri) {
 </div><script nonce="${nonceText}" src="${uri("look.js")}"></script><script nonce="${nonceText}" src="${uri("together.js")}"></script></body></html>`;
 }
 
+/** s and r (and New session, Reset… of the "…" menu and the palette) in a Together tab that is not live. */
+const NOT_LIVE = "SIRR: this Together tab is not live. New session (s) and Reset (r) work in a live view.";
+
 /** What g takes in Together; the page reads it (parseTogetherGoTo in media/together.js). */
 const TOGETHER_GO_TO = /^\d{1,2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?$|^[+-]\s*\d[\d,]*$|^[+-]\s*\d+(?:\.\d+)?\s*s$/i;
 function togetherGoToValid(text) { return TOGETHER_GO_TO.test(String(text || "").trim()); }
@@ -135,9 +138,11 @@ class TogetherTabs {
       this.panelPaths.delete(panel); this.bytesTold.delete(panel); this.shown.delete(panel);
       if (this.panels.get(key) !== panel) { this.sessions.timedViews.delete(web); return; }  // Opened again (follow)
       this.panels.delete(key); this.live.delete(key); this.opened.delete(key); this.sessions.timedViews.delete(web);
+      this.liveContext();
     });
     // A tab that is not visible does not look; shown again, it looks at once.
-    panel.onDidChangeViewState(event => { web.postMessage({ type: "visible", visible: event.webviewPanel.visible }); this.tellBytes(); });
+    panel.onDidChangeViewState(event => { web.postMessage({ type: "visible", visible: event.webviewPanel.visible }); this.tellBytes(); this.liveContext(); });
+    this.liveContext();
     web.onDidReceiveMessage(async m => {
       if (!m) return;
       // showIn: until the new page is ready, what the old page still sends is not of the new sessions
@@ -174,7 +179,7 @@ class TogetherTabs {
       }
       // D-57 (#5): s and r of a live tab, on every port it shows (commands.js switchTogether)
       if (m.type === "key" && (m.key === "s" || m.key === "r")) {
-        if (!this.live.has(key)) { vscode.window.showInformationMessage("SIRR: this Together tab is not live. New session (s) and Reset (r) work in a live view."); return; }
+        if (!this.live.has(key)) { vscode.window.showInformationMessage(NOT_LIVE); return; }
         const together = { sessions: (Array.isArray(m.sessions) ? m.sessions : []).map(s => ({ path: String(s.path), count: Number(s.count), running: Boolean(s.running) })) };
         vscode.commands.executeCommand(m.key === "s" ? "sirr.session.save" : "sirr.session.reset", { together }).then(undefined, () => {});
         return;
@@ -188,7 +193,7 @@ class TogetherTabs {
         panel.dispose();
         return;
       }
-      if (m.type === "ended") { this.live.delete(key); panel.title = shown.title.replace(" · live", ""); panel.iconPath = iconUris(vscode, this.context.extensionUri, "session"); }
+      if (m.type === "ended") { this.live.delete(key); panel.title = shown.title.replace(" · live", ""); panel.iconPath = iconUris(vscode, this.context.extensionUri, "session"); this.liveContext(); }
     });
   }
 
@@ -221,6 +226,28 @@ class TogetherTabs {
     this.loadPage(panel.webview);
     this.sessions.output.appendLine(`# ${title}: the tab shows the new live sessions`);
     panel.reveal();
+    this.liveContext();
+  }
+
+  /** D-57: the context key of New session and Reset… in the "…" menu and the Command Palette:
+      a live Together tab is the active one (sirr.sessionLive is the session tab's). */
+  liveContext() {
+    const live = [...this.panels.entries()].some(([key, panel]) => panel.active && this.live.has(key));
+    if (live !== this.liveSet) { this.liveSet = live; vscode.commands.executeCommand("setContext", "sirr.togetherTabLive", live); }
+  }
+
+  /** D-57: New session and Reset… from the "…" menu or the Command Palette while a Together tab is
+      the active one: its page is asked to do what its key does (`key`: s or r), so that it sends its
+      sessions and the same path runs (commands.js switchTogether). True when a Together tab is the
+      active one (a tab that is not live says so, as its key does), else false. */
+  press(key) {
+    for (const [id, panel] of this.panels.entries()) {
+      if (!panel.active) continue;
+      if (this.live.has(id)) panel.webview.postMessage({ type: "press", key });
+      else vscode.window.showInformationMessage(NOT_LIVE);
+      return true;
+    }
+    return false;
   }
 
   /** The runs the live Together tabs show (a closed live session tab does not ask

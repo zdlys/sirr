@@ -1155,6 +1155,16 @@
           "command": "sirr.session.reset",
           "when": "activeWebviewPanelId == 'sirr.session' && sirr.sessionLive",
           "group": "1_session@2"
+        },
+        {
+          "command": "sirr.session.save",
+          "when": "activeWebviewPanelId == 'sirr.together' && sirr.togetherTabLive",
+          "group": "1_session@1"
+        },
+        {
+          "command": "sirr.session.reset",
+          "when": "activeWebviewPanelId == 'sirr.together' && sirr.togetherTabLive",
+          "group": "1_session@2"
         }
       ],
       "explorer/context": [
@@ -1392,11 +1402,11 @@
         },
         {
           "command": "sirr.session.save",
-          "when": "sirr.sessionLive"
+          "when": "sirr.sessionLive || sirr.togetherTabLive"
         },
         {
           "command": "sirr.session.reset",
-          "when": "sirr.sessionLive"
+          "when": "sirr.sessionLive || sirr.togetherTabLive"
         },
         {
           "command": "sirr.saveRun",

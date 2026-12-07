@@ -40,8 +40,8 @@ the key without Shift: Shift goes the other way, or further.
 | `?` | the list of the keys (in VS Code a guide over the tab; `?` or `Esc` closes it) | — | ✓ | ✓ | ✓ |
 | `m` | the Monitor screen | — | — | — | ✓ |
 | `Esc` | close what is open (a rule filter, a list, Together, Monitor); leave a text box | — | ✓ (the rule filter) | — | ✓ |
-| `s` | new session: end the session, keep it, start the next one (the whole port) | ✓ (live view) | ✓ (live view; also the "…" menu: New session) | ✓ (live; every port of the tab) | — |
-| `r` | reset: after a question, end the session, move it to the trash, start the next one (the whole port) | ✓ (live view; the question: `y`) | ✓ (live view; a modal question; also the "…" menu: Reset…) | ✓ (live; every port of the tab; a modal question that names each port) | — (the Reload button stays) |
+| `s` | new session: end the session, keep it, start the next one (the whole port) | ✓ (live view) | ✓ (live view; also the "…" menu: New session) | ✓ (live; every port of the tab; also the "…" menu: New session) | — |
+| `r` | reset: after a question, end the session, move it to the trash, start the next one (the whole port) | ✓ (live view; the question: `y`) | ✓ (live view; a modal question; also the "…" menu: Reset…) | ✓ (live; every port of the tab; a modal question that names each port; also the "…" menu: Reset…) | — (the Reload button stays) |
 | `y` | yes to the question asked | ✓ | — | — | — |
 | `o` | open the session in the browser viewer | ✓ (anomaly view) | — | — | — |
 | `q` `Q` | quit; in the anomaly view: back to the live view | ✓ | — | — | — |
@@ -60,7 +60,8 @@ Not in the table:
 - The send form of VS Code has one key: `Ctrl+S` (`Cmd+S` on macOS) saves it, as VS Code's
   own save key saves an editor (a VS Code keybinding, only while a send form is the active tab).
 - In VS Code the actions of the session tab are also `SIRR:` commands in the Command Palette,
-  where their keys can be changed (Keyboard Shortcuts).
+  where their keys can be changed (Keyboard Shortcuts). New session and Reset… are also there
+  for a live Together tab.
 
 `tests/test_keys_table.py` reads the key maps of the tools and checks them against this table:
 every key a tool has is in a row with that tool marked ✓, every key of a ✓ row is one the tool

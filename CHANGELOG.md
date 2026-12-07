@@ -2,6 +2,11 @@
 
 ## Not released yet
 
+- **VS Code, live Together tab:** New session and Reset were only the keys `s` and `r`. They
+  are now also in the tab's "…" menu and `SIRR:` commands in the Command Palette while a live
+  Together tab is the active one, with the names they have in a live session tab, and do what
+  the keys do: act on every port that the tab shows (D-57).
+
 - **VS Code, a live view of a session without a message:** after `r` (Reset) and Stop, or a
   Stop of a run that never got a message, the live tab stayed on a session that SIRR had removed
   (SIRR keeps no empty session). It said in red "This session ended without a message", its

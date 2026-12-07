@@ -90,7 +90,8 @@ const api = {{
   }},
 }};
 const views = {{ monitor: {{ refresh() {{}} }}, protocols: {{ refresh() {{}} }} }};
-const sessions = {{ tabOf: () => null, current: () => null }};
+const sessions = {{ tabOf: () => null, current: () => null,
+                   togetherTabs: {{ press: key => {{ log.push(["press", key]); return Boolean(answers.together); }} }} }};
 C.registerCommands({{ subscriptions: [] }}, api, views, {{ appendLine() {{}} }}, () => {{}}, {{}}, {{}}, sessions);
 (async () => {{ {script} }})().then(() => print(JSON.stringify({{ log }})), e => print(JSON.stringify({{ error: String(e && e.stack || e) }})));
 """
@@ -184,3 +185,93 @@ def test_the_page_and_the_host_forward_s_and_r() -> None:
     assert "if (!this.live.has(key)) {" in host  # a Together tab that is not live: said, nothing else
     assert 'vscode.commands.executeCommand(m.key === "s" ? "sirr.session.save" : "sirr.session.reset", { together })' in host
     assert "if (ctx && ctx.together) return switchTogether(action, ctx.together);" in COMMANDS
+
+
+# D-57's open point: New session and Reset… also in the "…" menu and the Command Palette of a
+# live Together tab, as in a live session tab; the same path as the keys.
+
+def test_new_session_and_reset_in_the_menu_and_the_palette_of_a_live_together_tab() -> None:
+    from test_vscode_extension import _manifest, _title_icons
+    live = {"activeWebviewPanelId": "sirr.together", "sirr.togetherTabLive": True}
+    assert _title_icons(live, more=True) == ["sirr.session.save", "sirr.session.reset"]  # the order of the session tab
+    assert _title_icons({**live, "sirr.togetherTabLive": False}, more=True) == []  # a Together tab that is not live
+    assert _title_icons(live) == []  # no title button
+    # a live session tab has them once (the key of a Together tab is not its)
+    assert _title_icons({"activeWebviewPanelId": "sirr.session", "sirr.sessionLive": True, "sirr.togetherTabLive": True},
+                        more=True) == ["sirr.session.save", "sirr.session.reset"]
+    palette = {m["command"]: m["when"] for m in _manifest()["contributes"]["menus"]["commandPalette"]}
+    assert palette["sirr.session.save"] == palette["sirr.session.reset"] == "sirr.sessionLive || sirr.togetherTabLive"
+
+
+@needs_jsc
+def test_the_menu_and_the_palette_ask_the_active_together_tab() -> None:
+    # a live Together tab is the active one: its page is asked to do what its key does
+    assert _run("await handlers['sirr.session.save']();", {"together": True}) == [["press", "s"]]
+    assert _run("await handlers['sirr.session.reset']({ scheme: 'webview-panel' });", {"together": True}) == [["press", "r"]]
+    # no Together tab is the active one: the session tab's way, as before
+    assert _run("await handlers['sirr.session.save']();") == [
+        ["press", "s"], ["info", "SIRR: open a live view first (a port that listens in Monitor)."]]
+    # a menu of a session (ctx.session) never goes to Together
+    log = _run("await handlers['sirr.session.save']({ session: 'meter@5005/20261207-101500' });",
+               {"together": True, "save": SAVES, "running": RUNNING})
+    assert ["press", "s"] not in log and ["session-save", 5005] in log
+
+
+@needs_jsc
+def test_the_page_does_on_press_what_its_key_does() -> None:
+    from test_vscode_extension import _page
+    found = _page("together.js", """
+const A = "meter@5005/20261207-101500", B = "meter@5006/20261207-101500";
+sessions[A] = { count: 3, running: true }; sessions[B] = { count: 2, running: true };
+deliver({ type: "visible", visible: true });
+deliver({ type: "open", paths: [A, B], title: "Together · lab · live", live: true });
+nativeSetTimeout(() => deliver({ type: "press", key: "r" }), 300);
+nativeSetTimeout(() => { sessions[A].running = false; sessions[B].running = false; }, 400);  // then quiet: settled
+settled(() => print(JSON.stringify(keysPosted)));
+""")
+    assert found == [{"type": "key", "key": "r", "sessions": [{"path": "meter@5005/20261207-101500", "count": 3, "running": True},
+                                                              {"path": "meter@5006/20261207-101500", "count": 2, "running": True}]}]
+
+
+@needs_jsc
+def test_the_together_tab_sets_its_context_key_and_presses() -> None:
+    from test_vscode_gone_session import _host
+    log = _host("""
+const tabs = new S.SessionTabs(context, api, output);
+const together = new T.TogetherTabs(context, api, tabs);
+log.push(["none", together.press("s")]);
+together.open("live:meter@5005|meter@5006", ["meter@5005/A", "meter@5006/A"], "Together · lab · live", { live: true });
+const panel = panels[0];
+panel.receive({ type: "ready" });
+await tick();
+log.push(["live", contexts["sirr.togetherTabLive"], together.press("r"), panel.sent.filter(m => m.type === "press")]);
+// the page answers as on its key: the same command as the key
+panel.receive({ type: "key", key: "r", sessions: [{ path: "meter@5005/A", count: 3, running: true }] });
+await tick();
+panel.active = false; panel.fireViewState();
+log.push(["inactive", contexts["sirr.togetherTabLive"], together.press("s")]);
+panel.active = true; panel.fireViewState();
+panel.receive({ type: "ended" });
+await tick();
+log.push(["ended", contexts["sirr.togetherTabLive"], together.press("s")]);
+panel.dispose();
+log.push(["closed", contexts["sirr.togetherTabLive"]]);
+""")
+    assert log == [
+        ["none", False],
+        ["live", True, True, [{"type": "press", "key": "r"}]],
+        ["command", "sirr.session.reset", {"together": {"sessions": [{"path": "meter@5005/A", "count": 3, "running": True}]}}],
+        ["inactive", False, False],
+        ["info", "SIRR: this Together tab is not live. New session (s) and Reset (r) work in a live view."],
+        ["ended", False, True],
+        ["closed", False]]
+
+
+def test_the_open_point_of_d57_is_done() -> None:
+    decisions = (VSCODE.parent / "docs" / "DECISIONS.md").read_text(encoding="utf-8")
+    d57 = decisions.split("## D-57 ", 1)[1].split("\n---", 1)[0]
+    assert "today only the keys" not in d57
+    keys = (VSCODE.parent / "docs" / "KEYS.md").read_text(encoding="utf-8").splitlines()
+    for key in ("s", "r"):
+        (row,) = [line for line in keys if line.startswith(f"| `{key}` |")]
+        assert row.count('also the "…" menu') == 2, row  # the session tab and Together

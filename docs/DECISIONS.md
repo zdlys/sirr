@@ -1467,8 +1467,11 @@ This number was not assigned.
   trash); a switch of all ports at the same moment in the process (a change
   of the request between the server and the process; the ports of a tab can
   also be in different processes).
-- **Open:** the "…" menu of the tab (New session, Reset…) and the Command
-  Palette for a Together tab; today only the keys.
+- **Note:** the point that was open (only the keys) is done: the "…" menu of a
+  live Together tab has New session and Reset…, and both are `SIRR:` commands
+  in the Command Palette while a live Together tab is the active one, as for a
+  live session tab. They do what the keys do: the page sends its sessions and
+  the same code acts on every port.
 
 ---
 
