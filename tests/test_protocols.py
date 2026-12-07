@@ -73,7 +73,9 @@ class TestDataFolder:
     def test_recorded_ports(self, data: DataFolder) -> None:
         assert data.recorded_ports("demo") == []
         for folder in ("demo@5010", "demo@5005", "demo", "demo_with_rule@5005", "port-5005-unmatched"):
-            (data.recordings / folder).mkdir()
+            (data.recordings / folder / "20261124-145800").mkdir(parents=True)
+        (data.recordings / "demo@5020").mkdir()  # left empty by an earlier version: not a recording
+        (data.recordings / "demo@5020" / ".lock").touch()
         assert data.recorded_ports("demo") == [5005, 5010]
         assert data.rules_files("demo") == [data.rules_path("demo")]
 
@@ -644,7 +646,7 @@ class TestProtocolAdd:
                      "--port", "6200"]) == EXIT_OK
         out = capsys.readouterr().out
         assert "Created the rules template" in out and "Ready: sirr run tm --port 6200" in out
-        (data.recordings / "tm@6200").mkdir()
+        (data.recordings / "tm@6200" / "20261124-145800").mkdir(parents=True)
         assert main(["protocol", "list"]) == EXIT_OK
         out = capsys.readouterr().out
         assert "RECORDED ON PORT" in out

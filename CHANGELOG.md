@@ -19,6 +19,15 @@
   SIRR prints it, RUN alone (its sessions, as before) and a session folder. A name that
   matches nothing is refused with these forms and, when the run exists, its sessions.
 
+- **Ports without a recording:** a run stopped before any datagram came said "the session
+  had no messages; it was removed", but its folders stayed (`recordings/demo@5002`,
+  `port-5002-unmatched`), and `sirr protocol list` then said "RECORDED ON PORT 5001, 5002,
+  5003" for ports with no recording. Now the run's folder is removed with its last session
+  when nothing else is in it (never one that another run records into, or that holds a file of
+  yours), and `sirr protocol list`, `/api/protocols` and the protocols of the browser viewer's
+  Monitor screen name only the ports with a session. Empty folders of earlier versions stay on disk, but are
+  not listed.
+
 - **A data folder of 0.18 or before (#2, D-56):** every command stopped and said to run
   `sirr migrate`. In a terminal the command now shows what will change (the lines of
   `sirr migrate --dry-run`, kept short) and asks `Migrate now? [Y/n]`: Enter or y migrates and

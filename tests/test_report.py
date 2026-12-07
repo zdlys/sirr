@@ -229,6 +229,9 @@ class TestQueries:
         assert queries.classify(root) == "root" and queries.classify(session.parent) == "config"
         assert queries.classify(session) == "session"
         assert queries.list_configs(root) == [{"name": "d", "sessions": 1, "latest": session.name, "running": False}]
+        (root / "port-5005-unmatched").mkdir()  # left without a session by an earlier version
+        (root / "port-5005-unmatched" / ".lock").touch()
+        assert [config["name"] for config in queries.list_configs(root)] == ["d"]  # no recording: not listed
         (row,) = queries.list_sessions(session.parent)
         assert row["name"] == session.name and row["info"]["end"] is not None
         assert row["size"] == sum(p.stat().st_size for p in session.rglob("*") if p.is_file())

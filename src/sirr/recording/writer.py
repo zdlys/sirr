@@ -24,6 +24,7 @@ from sirr.recording.session import (
     ANOMALIES_SUFFIX,
     DATA_FILE,
     EVENTS_FILE,
+    LOCK_FILE,
     RECORDS_DROPPED,
     SESSION_FORMAT_VERSION,
     ConfigDirectoryLock,
@@ -231,8 +232,14 @@ class SessionWriter:
         """Lock the config directory and create the session. Raises ``OSError`` on failure."""
         if self._thread is not None:
             raise RuntimeError("writer already started")
-        self._config_directory.mkdir(parents=True, exist_ok=True)
-        self._lock.acquire(self._holder)
+        for attempt in (1, 2):
+            self._config_directory.mkdir(parents=True, exist_ok=True)
+            try:
+                self._lock.acquire(self._holder)
+                break
+            except FileNotFoundError:  # removed at this moment by a run that ended with an empty session
+                if attempt == 2:
+                    raise
         try:
             self._repair_unfinished_sessions()
             self._start = self._clock()
@@ -375,6 +382,8 @@ class SessionWriter:
             self._update_session_file(end=self._clock())
             if self._session is not None and self._is_empty(counters):
                 self._session_removed = self._remove_session(self._session)
+                if self._session_removed:
+                    self._remove_empty_run_folder()
             self._lock.release()
 
     def _write(self, result: ProcessingResult) -> None:
@@ -707,6 +716,28 @@ class SessionWriter:
                 elif entry.is_dir(follow_symlinks=False):  # the parser copy
                     total += self._directory_size(path)
         return total
+
+    def _remove_empty_run_folder(self) -> None:
+        """After the run's last session was removed as empty: the run folder too, when only its
+        lock file is in it (no session, no file anyone else put there), so that no run is
+        listed that has no recording. The lock is held, so no other process records into it.
+        Its file is removed while it is held (POSIX), else just after it is released (Windows,
+        where an open file cannot be removed: a process that opened it meanwhile keeps it, and
+        the folder stays). A file or session that comes in meanwhile keeps the folder too."""
+        folder = self._config_directory
+        lock_file = folder / LOCK_FILE
+        try:
+            if [entry.name for entry in os.scandir(folder)] != [LOCK_FILE]:
+                return
+            try:
+                lock_file.unlink()
+            except PermissionError:  # Windows: open here
+                self._lock.release()
+                lock_file.unlink()
+            self._lock.release()
+            folder.rmdir()
+        except OSError:
+            pass  # the folder stays, as it did before
 
     def _remove_session(self, directory: Path) -> bool:
         """Remove a whole session directory; False (reported) if a file stays locked."""

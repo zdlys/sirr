@@ -44,7 +44,7 @@ Protocols, rules, settings, recordings and exports are kept in one folder: `%USE
 | --- | --- |
 | `protocols/<name>/` | `<name>.ksy` (and the `.hexpat` it came from, with its conversion report), `parser/` (generated), `backups/` (replaced schemas), `draft/` (an incomplete conversion), `<name>.rules.ini` and other rules files (`bench.rules.ini`, chosen with `--rules bench`), `<name>.ini` (the settings this protocol changes; `sirr protocol edit`) |
 | `settings.ini` | The display and recording settings of every protocol, made with the defaults (see [Settings](#settings)) |
-| `recordings/<protocol>@<port>/` | The recorded sessions of a protocol on a port (`meter@5005`); `port-<N>-unmatched/` for the datagrams no protocol reads |
+| `recordings/<protocol>@<port>/` | The recorded sessions of a protocol on a port (`meter@5005`); `port-<N>-unmatched/` for the datagrams no protocol reads. A session that ends without a message is removed, and its folder too when no other session or file is in it; a folder without a session is not listed |
 | `exports/` | What `sirr export` writes (`<protocol>@<port>-<start time>.csv` or `.jsonl`) |
 | `saved/<name>.run`, `saved/<name>.send` | Saved runs and sends: command lines, one per line (see [Saved runs and sends](#saved-runs-and-sends)) |
 | `sent/` | What `sirr send --keep` writes |
@@ -66,7 +66,7 @@ Protocols, rules, settings, recordings and exports are kept in one folder: `%USE
 | `sirr protocol copy NAME NEW` | Copy a protocol under a new name: its source (`.hexpat` or `.ksy`), its settings and every rules file, `NAME.*` renamed `NEW.*`; the parser is generated again. The original is not touched; a name that exists is refused |
 | `sirr protocol delete NAME [--yes]` | Move a protocol's folder, rules files included, to the data folder's `.trash` (after asking); recordings stay |
 | `sirr protocol edit NAME` | Open the settings NAME changes (`protocols/NAME/NAME.ini`) in your editor; every save is checked in the terminal |
-| `sirr protocol list` | The protocols, whether their parsers are ready, their rules files and the ports they were recorded on |
+| `sirr protocol list` | The protocols, whether their parsers are ready, their rules files and the ports they were recorded on (the ports with a session) |
 | `sirr rules check NAME [--rules R] [--table [FIELD]] [--json]` | Check a rules file of the protocol against its schema; `--table` also shows each field's rules as a decision table, `--json` prints the result as JSON |
 | `sirr rules edit NAME [--rules R]` | Open the rules file in your editor; every save is checked in the terminal. `--rules R` must name a rules file that exists |
 | `sirr rules copy NAME NEW [--from R]` | Write `protocols/NAME/NEW.rules.ini` as a copy of `NAME.rules.ini` (or of `R.rules.ini` with `--from R`); a name that exists is refused. `--rules NEW` then selects it |
