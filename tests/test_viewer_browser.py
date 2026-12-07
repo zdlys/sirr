@@ -206,6 +206,18 @@ PAGE_STATE = """(() => {
 })()"""
 
 
+# Every page keeps what its Content-Security-Policy refused, for the check after each test
+# (in the tab's sessionStorage: a test may open several pages of one server).
+POLICY_WATCH = """document.addEventListener("securitypolicyviolation", e => {
+  try {
+    const seen = JSON.parse(sessionStorage.getItem("refused") || "[]");
+    seen.push(`${e.effectiveDirective} ${e.blockedURI}`);
+    sessionStorage.setItem("refused", JSON.stringify(seen));
+  } catch (error) { /* a page without storage */ }
+});"""
+REFUSED = "(() => { try { return JSON.parse(sessionStorage.getItem('refused') || '[]'); } catch (e) { return []; } })()"
+
+
 @pytest.fixture(scope="module")
 def page(tmp_path_factory: pytest.TempPathFactory) -> Iterator[DevTools]:
     """One headless browser for the module, its first page."""
@@ -243,6 +255,7 @@ def page(tmp_path_factory: pytest.TempPathFactory) -> Iterator[DevTools]:
         assert target is not None, f"{program} opened no page"
         devtools = DevTools(target["webSocketDebuggerUrl"])
         devtools.call("Page.enable")
+        devtools.call("Page.addScriptToEvaluateOnNewDocument", source=POLICY_WATCH)
         try:
             yield devtools
         finally:
@@ -253,6 +266,18 @@ def page(tmp_path_factory: pytest.TempPathFactory) -> Iterator[DevTools]:
             browser.wait(timeout=10)
         except subprocess.TimeoutExpired:
             browser.kill()
+
+
+@pytest.fixture(autouse=True)
+def _nothing_refused(request: pytest.FixtureRequest) -> Iterator[None]:
+    """The viewer's Content-Security-Policy refused nothing the page did in the test."""
+    yield
+    if "page" not in request.fixturenames:
+        return
+    page: DevTools = request.getfixturevalue("page")
+    refused = page.evaluate(REFUSED)
+    page.evaluate("(() => { try { sessionStorage.removeItem('refused'); } catch (e) {} })()")
+    assert refused == [], f"the page's Content-Security-Policy refused: {refused}"
 
 
 # The data the page shows ----------------------------------------------------------------
@@ -355,6 +380,68 @@ def test_the_monitor_screen(page: DevTools, served: tuple[ReportServer, Path]) -
     shown = page.wait_for(f"(s => (s.screen === 'monitor' && s.monitor > 0 || s.message) && s)({PAGE_STATE})") or page.page_state()
     assert shown["screen"] == "monitor" and shown["monitor"] > 0 and shown["message"] == "", shown
     _check_layout(shown)
+
+
+def test_the_viewer_refuses_frames_eval_and_other_addresses(page: DevTools, served: tuple[ReportServer, Path]) -> None:
+    """The viewer's page (its Content-Security-Policy): no other page shows it in a frame, no
+    script made of text runs, and it asks no other address than its server."""
+    server, _ = served
+    page.open(server.url(), 1090, 760)
+    # In a script of the page, after the evaluation (DevTools allows eval while it evaluates).
+    page.evaluate("""(() => {
+      const script = document.createElement('script');
+      script.textContent = `setTimeout(() => {
+        try { window.made = eval('1 + 1'); } catch (e) { window.made = e.name; }
+        window.asked = fetch('http://192.0.2.1:9/').then(() => 'asked', () => 'refused');
+      });`;
+      document.body.append(script);
+    })()""")
+    assert page.wait_for("window.made") == "EvalError"
+    assert page.evaluate("window.asked") == "refused"
+    framed = page.evaluate(f"""new Promise(resolve => {{
+      const frame = document.createElement('iframe');
+      frame.src = {json.dumps(server.url())};
+      document.body.append(frame);
+      setTimeout(() => resolve(frame.contentDocument === null), 2000);
+    }})""")
+    assert framed is True  # not shown (frame-ancestors, X-Frame-Options): its document is an error page's
+    assert page.wait_for(f"{REFUSED}.length >= 2")
+    refused = page.evaluate(REFUSED)
+    page.evaluate("sessionStorage.removeItem('refused')")
+    assert {entry.split()[0] for entry in refused} == {"script-src", "connect-src"}, refused
+
+
+def test_stop_sending_on_the_monitor_screen_ends_the_send(page: DevTools, served: tuple[ReportServer, Path],
+                                                         monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stop sending of the Monitor screen: the page's POST (with its Origin) ends the send."""
+    from conftest import subprocess_env
+    from sirr.run.running import process_alive
+
+    monkeypatch.setenv("PYTHONPATH", subprocess_env()["PYTHONPATH"])  # the send imports this source tree
+    server, _ = served
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as receiver:
+        receiver.bind(("127.0.0.1", 0))
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{server.port}/api/send?token={server.token}", method="POST",
+            data=json.dumps({"protocol": "demo", "port": receiver.getsockname()[1], "rate": 2}).encode(),
+            headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(request, timeout=60) as response:
+            pid = json.loads(response.read())["pid"]
+        try:
+            page.open(server.url(), 1090, 760)
+            page.evaluate("document.getElementById('monitor-button').click()")
+            stop = "[...document.querySelectorAll('#send-lists button')].find(b => b.textContent === 'Stop sending')"
+            assert page.wait_for(f"!!{stop}"), page.page_state()
+            page.evaluate(f"{stop}.click()")
+            assert page.wait_for("document.getElementById('monitor-command').textContent === '' && "
+                                 "!document.getElementById('monitor-command').classList.contains('failed') && "
+                                 f"!{stop}")
+            assert wait_until(lambda: not process_alive(pid), timeout=60)
+        finally:
+            if process_alive(pid) and sys.platform == "win32":  # the test failed: its send must not go on
+                subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, check=False)
+            elif process_alive(pid):
+                os.kill(pid, 15)
 
 
 def test_a_running_session_is_shown_live(page: DevTools, prepared: DataFolder) -> None:

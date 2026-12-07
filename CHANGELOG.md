@@ -1,5 +1,12 @@
 # Changelog
 
+## Not released yet
+
+- **Report server:** Stop sending ends only a send or replay that SIRR started (by the
+  server, an earlier server, a saved send or a terminal); for any other process it says so
+  and ends nothing. The server answers only requests to 127.0.0.1 or localhost, takes a
+  change only from its own page, and its viewer may not be shown inside another page.
+
 ## 1.0.7
 
 - **License:** SIRR is licensed under the GNU General Public License, version 3 or later
