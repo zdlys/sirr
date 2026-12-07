@@ -80,7 +80,7 @@ def test_it_asks_before_stopping_and_no_is_the_default(script: str) -> None:
     no_branch = stop[no:stop.index('Write-Host "Stopping..."')]
     assert ("Nothing was stopped or changed. To go on, $Again and answer y, or stop them yourself first:"
             in no_branch)
-    assert "Nothing was stopped or changed. Stop them yourself first, then $Again:" in no_branch  # the MSI
+    assert "Nothing was stopped or changed. Stop them yourself first, then ${Again}:" in no_branch  # the MSI
     assert "sirr status" in no_branch and "sirr stop --all" in no_branch and "exit 1" in no_branch
     assert "Stop-Process" not in no_branch and "stop --" not in no_branch.replace("sirr stop --all", "")
 

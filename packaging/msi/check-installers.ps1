@@ -64,7 +64,7 @@ function Test-OnPath {
 function Invoke-Msi([string]$Action) {
     # msiexec /i or /x, silent, with a log; returns its exit code.
     $script:LogNumber++
-    $log = Join-Path $Logs ("{0}-msiexec{1}.log" -f $script:LogNumber, $Action)
+    $log = Join-Path $Logs ("{0}-msiexec-{1}.log" -f $script:LogNumber, $Action.TrimStart("/"))
     $process = Start-Process -FilePath "msiexec.exe" -Wait -PassThru `
         -ArgumentList "$Action `"$Msi`" /qn /l*v `"$log`""
     Write-Host "  msiexec $Action -> $($process.ExitCode) (log: $log)"

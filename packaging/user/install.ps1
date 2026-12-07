@@ -235,7 +235,7 @@ function Stop-RunningSirr([string]$Purpose, [string]$Again) {
     }
     if ($answer -notmatch "^\s*(y|yes)\s*$") {
         if ($Msi) {
-            Write-Host "Nothing was stopped or changed. Stop them yourself first, then $Again:" -ForegroundColor Red
+            Write-Host "Nothing was stopped or changed. Stop them yourself first, then ${Again}:" -ForegroundColor Red
         } else {
             Write-Host "Nothing was stopped or changed. To go on, $Again and answer y, or stop them yourself first:" -ForegroundColor Red
         }

@@ -159,3 +159,19 @@ def test_the_workflow_runs_only_for_the_installers() -> None:
     assert "dotnet tool install --global wix --version 5.0.2" in text
     assert "WixToolset.Util.wixext/5.0.2" in text and "WixToolset.UI.wixext/5.0.2" in text
     assert "check-installers.ps1" in text
+
+
+def test_no_powershell_script_has_a_variable_followed_by_a_colon_in_a_string() -> None:
+    """``"... $Again:"`` is a parse error in PowerShell (it reads a drive name): ``${Again}:``.
+    The first run on Windows stopped on it; the log name of msiexec must not hold a slash either."""
+    import re
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent / "packaging"
+    scopes = ("env", "script", "global", "local", "private", "using", "function", "variable")
+    for script in sorted(root.rglob("*.ps1")):
+        for number, line in enumerate(script.read_text(encoding="utf-8").splitlines(), 1):
+            for name in re.findall(r"\$([A-Za-z_][A-Za-z0-9_]*):(?!:)", line):
+                assert name.lower() in scopes, f"{script.name}:{number}: ${name}: needs ${{{name}}}:"
+    check = (root / "msi" / "check-installers.ps1").read_text(encoding="utf-8")
+    assert '$Action.TrimStart("/")' in check
