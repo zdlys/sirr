@@ -523,6 +523,7 @@ This number was not assigned.
 - **Decision:**
   1. When the data folder has `configs/`, each command except `sirr migrate`
      stops and says: run `sirr migrate` (`--dry-run` shows the changes).
+     *(Changed by D-56: in a terminal and in VS Code it asks first.)*
   2. `sirr migrate` makes one saved run for each config (`saved/<config>.run`,
      with its port, and `--rules` when the config has its own rules file);
      moves `rules/<config>.rules.ini` next to its protocol (a copy keeps its
@@ -1397,6 +1398,34 @@ This number was not assigned.
 - **Not chosen:** holding the panel while the pointer is on it (the value
   freezes); a fixed space as high as the most warning lines seen.
 - **Open:** pinning fields on top of the panel.
+
+## D-56 A data folder of 0.18 or before: ask, then migrate
+
+- **Status:** Accepted, done (issue #2).
+- **Problem:** on a data folder with `configs/` every command stopped and said
+  to run `sirr migrate` (D-24 rule 1); the VS Code extension only said that
+  its server ended with code 1.
+- **Decision:**
+  1. **Terminal:** when standard input and output are a terminal, the command
+     shows what `sirr migrate --dry-run` would do (kept short) and asks
+     "Migrate now? [Y/n]". Enter or y migrates and the command goes on; n
+     changes nothing and the command stops as before (the same message and
+     exit code).
+  2. **Without a terminal** (a script, a pipe, a scheduled task, the report
+     server, a process that VS Code or the viewer starts): nothing is asked
+     and nothing is migrated; the message and the exit code stay.
+  3. **VS Code:** the same question in a modal message with the changes and a
+     Migrate button; after Migrate SIRR starts without a reload. Without it
+     the views and the status bar item say what is wrong, and SIRR: Migrate
+     the data folder asks again.
+  4. Nothing is deleted: as in D-24, the old files go to the trash of the
+     data folder, and recordings are not touched. `sirr migrate` and
+     `sirr migrate --dry-run` stay as they are.
+- **Changes:** D-24 rule 1.
+- **Reason:** the user sees the changes first (the reason of D-24) and does
+  not have to know a command to go on.
+- **Not decided here:** the installer's question after an update, and a mark
+  of the layout version in the data folder.
 
 ---
 

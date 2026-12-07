@@ -2,7 +2,7 @@
 
 ## Not released yet
 
-- **A data folder of 0.18 or before (#2):** every command stopped and said to run
+- **A data folder of 0.18 or before (#2, D-56):** every command stopped and said to run
   `sirr migrate`. In a terminal the command now shows what will change (the lines of
   `sirr migrate --dry-run`, kept short) and asks `Migrate now? [Y/n]`: Enter or y migrates and
   the command goes on, n changes nothing and stops as before. Without a terminal (a script, a
