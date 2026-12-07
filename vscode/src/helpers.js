@@ -1119,6 +1119,16 @@ function sessionSwitchText(answer, action) {
     : `Kept ${names} (${messages}). The next session started`;
 }
 
+/** Why a live view closed by itself: its session is gone (`name`: the run, or the title of a
+    Together tab). `count`: the messages it had; 0: its run ended without a message, and SIRR keeps
+    no empty session; more: it was moved or deleted elsewhere. Pure. */
+function goneText(name, count) {
+  return Number(count) > 0 ? `${name}: the session is gone (moved or deleted), so its tab closed`
+    : `${name} ended without a message: SIRR keeps no empty session, so its tab closed`;
+}
+/** How long the status bar says it (the tab is gone: the line is all that tells). */
+const GONE_MS = 10000;
+
 /* D-57 (#5): s and r of a live Together tab act on every port the tab shows. */
 
 /** The ports of a live Together tab for s and r, in the order of its sessions. `sessions`: the
@@ -1244,7 +1254,7 @@ function replayLabel(send, now = new Date()) {
 }
 
 Object.assign(module.exports, { resetQuestion, sessionMoves, sessionSwitchText, togetherPorts, togetherResetQuestion, togetherSwitched,
-                                togetherSwitchText, stopNothingText, addedText, replayLabel, ruleHitsRows });
+                                togetherSwitchText, stopNothingText, addedText, replayLabel, ruleHitsRows, goneText, GONE_MS });
 
 /* D-41 point 4, D-45 point 1: the events of Go to (g), from
    /api/events: the changes of enum and boolean fields, every message with warnings, the gaps in

@@ -11,7 +11,7 @@
 const vscode = require("vscode");
 // D-38: "demo@5001 · live", "demo@5001 · Nov 24 14:29"; one form for a date.
 const { sessionTitle, sessionDate, askOnClose, closeQuestion, portOfRun, jsonMemberText, prettyJson, fieldKeys, fieldValueText, valueFilterLabel, pointText,
-        selectedText, sessionInfoRows, sessionPathOf, eventsQuery, eventList, joinEvents, goToRows, goToMore, ruleHitsRows } = require("./helpers");
+        selectedText, sessionInfoRows, sessionPathOf, eventsQuery, eventList, joinEvents, goToRows, goToMore, ruleHitsRows, goneText, GONE_MS } = require("./helpers");
 const { bytesLines } = require("./bytes");
 const { iconUris } = require("./icons");
 
@@ -307,6 +307,7 @@ class SessionTabs {
       tab.state = message;
       if (message.type === "ended") {
         tab.live = false;
+        if (message.gone) { this.closeGone(tab, message); return; }
         tab.panel.title = sessionTitle(tab.path, { start: message.info && message.info.start });
         tab.panel.iconPath = iconUris(vscode, this.context.extensionUri, "session");
         this.output.appendLine(`# ${tab.path}: the run ended; the session is kept`);
@@ -434,6 +435,18 @@ class SessionTabs {
 
   /** Whether a tab of the session is open (its own tab, or a Together tab with it). */
   isOpen(path) { return this.tabs.has(path) || Boolean(this.togetherTabs && this.togetherTabs.withSession(path).length); }
+
+  /** The session of a live tab is gone: its run ended without a message and SIRR keeps no empty
+      session (or it was moved or deleted elsewhere). Nothing of the tab could work any more
+      (Export, Replay, Together), so it closes as the tab of a session moved to the trash in
+      Recordings does (closeSession: also a Together tab of recorded sessions with it); the status
+      bar and the Output say why. Not live any more: closing it asks nothing. */
+  closeGone(tab, message) {
+    const text = goneText(String(tab.path).split("/")[0], message.count);
+    this.output.appendLine(`# ${tab.path}: ${text}`);
+    vscode.window.setStatusBarMessage(`SIRR: ${text}.`, GONE_MS);
+    this.closeSession(tab.path);
+  }
 
   /** The session went to the trash: its tab and the Together tabs with it close. */
   closeSession(path) {

@@ -322,11 +322,11 @@ if (typeof acquireVsCodeApi === "function") (function page() {
     if (gone.length === sessions.length) {
       $("left").innerHTML = `<div class="err">${esc(sessions[0].reason || "no session")}</div>`;
       // 0.23.2: every session is gone (a run that ends without a message leaves none): the tab
-      // is not live any more, and VS Code is told so (its title loses "live").
+      // is not live any more, and VS Code is told so; it closes the tab (nothing in it is there).
       if (T.live) {
         T.live = false; T.follow = false;
         const badge = $("bar").querySelector(".live"); if (badge) badge.remove();
-        vscode.postMessage({ type: "ended" });
+        vscode.postMessage({ type: "ended", gone: true, count: sessions.reduce((n, s) => n + s.count, 0) });
       }
       clearTimeout(watchdog); liveDone(L, no);
       return;

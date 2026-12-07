@@ -826,7 +826,8 @@ def test_a_live_tab_whose_session_is_gone_ends() -> None:
     assert "if (S.error) renderError();" in session
     together = (VSCODE / "media" / "together.js").read_text(encoding="utf-8")
     gone = together.split("if (gone.length === sessions.length) {", 1)[1].split("return;", 1)[0]
-    assert 'vscode.postMessage({ type: "ended" })' in gone
+    assert 'vscode.postMessage({ type: "ended", gone: true, count: sessions.reduce((n, s) => n + s.count, 0) })' in gone
+    # the extension closes such a tab and says why (tests/test_vscode_gone_session.py)
 
 
 @pytest.mark.skipif(not JSC.exists(), reason="needs JavaScriptCore's jsc (macOS)")
@@ -1192,6 +1193,8 @@ function liveAnswer(looks) {
   let budget = BUDGET;
   const heads = [], blobs = [];
   for (const look of looks) {
+    // a session that is gone (SIRR keeps no empty session): its look fails as the server's does
+    if (!sessions[look.path]) { heads.push({ path: look.path, error: `not a folder: ${look.path}`, status: 404 }); blobs.push(new Uint8Array(0)); continue; }
     const s = sessions[look.path], count = s.count, have = look.from > count ? 0 : look.from, end = Math.min(count, have + budget), n = end - have;
     budget -= n;
     const blob = new ArrayBuffer(13 * n), ts = new Float64Array(blob, 0, n), st = new Uint8Array(blob, 12 * n, n);
@@ -1222,7 +1225,7 @@ var acquireVsCodeApi = () => ({
       else if (m.name === "rows") data = { rows: [] };
       else if (m.name === "running") data = { runs: [] };
       setTimeout(() => deliver({ type: "reply", id: m.id, ok: true, data }), 2);
-    } else if (m.type === "state" || m.type === "ended") posted.push({ type: m.type, count: m.count, running: m.running });
+    } else if (m.type === "state" || m.type === "ended") posted.push({ type: m.type, count: m.count, running: m.running, ...(m.gone ? { gone: true } : {}) });
     else if (m.type === "hits") hitsPosted.push(m);
   },
 });

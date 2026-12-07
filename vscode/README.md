@@ -270,6 +270,13 @@ the trash (Move to trash…).
   after the tab is closed, so the tab is gone either way. Not asked when the run has ended or
   the window closes; `sirr.askOnCloseLive` turns it off. **Stop every run** (Monitor title)
   asks too and lists the runs; a single ■ does not ask.
+- **A live view of a session without a message.** SIRR keeps no empty session: when the run
+  stops (also after a Reset), a session that got no message is removed. Its live view then
+  closes by itself, as the tab of a session moved to the trash does, and the status bar says
+  why ("demo@5005 ended without a message: SIRR keeps no empty session, so its tab closed").
+  The same for a live Together view whose sessions all ended without a message; in a live
+  Together view with other sessions, such a session only leaves the view. A tab that is not
+  shown when its run stops closes when it is shown again.
 - **New session and Reset** (D-41 point 4): the terminal's `s` and `r` for the run of a
   live view, in the tab's "…" menu and the Command Palette. **New session: keep this one, start
   the next (s)** runs `sirr session save --port N`; **Reset: move this session to the trash,

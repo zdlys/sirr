@@ -11,7 +11,7 @@ const { logLookTimes, uiIconInline } = require("./session");
 
 /** No right-click menu (the bar, the timeline, the header of the columns): not even Cut, Copy, Paste. */
 const NO_MENU = `data-vscode-context='{"preventDefaultContextMenuItems":true}'`;
-const { sessionDate, savedNameOf, portOfRun } = require("./helpers");
+const { sessionDate, savedNameOf, portOfRun, goneText, GONE_MS } = require("./helpers");
 const { runningSession, reusableView } = require("./live");
 const { iconUris } = require("./icons");
 
@@ -177,6 +177,15 @@ class TogetherTabs {
         if (!this.live.has(key)) { vscode.window.showInformationMessage("SIRR: this Together tab is not live. New session (s) and Reset (r) work in a live view."); return; }
         const together = { sessions: (Array.isArray(m.sessions) ? m.sessions : []).map(s => ({ path: String(s.path), count: Number(s.count), running: Boolean(s.running) })) };
         vscode.commands.executeCommand(m.key === "s" ? "sirr.session.save" : "sirr.session.reset", { together }).then(undefined, () => {});
+        return;
+      }
+      // Every session of a live tab is gone (SIRR keeps no empty session): the tab closes, as a
+      // live session tab of such a session does (SessionTabs.closeGone), and says why.
+      if (m.type === "ended" && m.gone) {
+        const text = goneText(shown.title.replace(" · live", ""), m.count);
+        this.sessions.output.appendLine(`# ${text}`);
+        vscode.window.setStatusBarMessage(`SIRR: ${text}.`, GONE_MS);
+        panel.dispose();
         return;
       }
       if (m.type === "ended") { this.live.delete(key); panel.title = shown.title.replace(" · live", ""); panel.iconPath = iconUris(vscode, this.context.extensionUri, "session"); }

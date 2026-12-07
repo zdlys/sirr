@@ -1131,7 +1131,8 @@ if (typeof acquireVsCodeApi === "function") (function page() {
   function stateOf() {
     const c = counts();
     return { path: S.path, sel: S.sel, number: S.sel, ts: S.sel >= 0 ? S.ts[S.sel] : null, count: S.count, live: S.live, running: S.running,
-             warnings: c[1], errors: c[2], unmatched: c[3], dropped: c.drop, info: S.info, rule: S.rule, first: S.first };
+             warnings: c[1], errors: c[2], unmatched: c[3], dropped: c.drop, info: S.info, rule: S.rule, first: S.first,
+             gone: Boolean(S.gone) };  // its run ended and the session is not there (SIRR keeps no empty session): its tab closes
   }
   /** The counts of the chips. Counted on from the last time (tallyOn); all again after a reset. */
   function counts() {

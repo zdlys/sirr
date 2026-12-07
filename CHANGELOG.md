@@ -2,6 +2,14 @@
 
 ## Not released yet
 
+- **VS Code, a live view of a session without a message:** after `r` (Reset) and Stop, or a
+  Stop of a run that never got a message, the live tab stayed on a session that SIRR had removed
+  (SIRR keeps no empty session). It said in red "This session ended without a message", its
+  Export, Replay and Together buttons failed ("not a session folder"), and the Output said "the
+  session is kept". The tab now closes by itself, as the tab of a session moved to the trash
+  does, and the status bar and the Output say why. A live Together tab whose sessions all ended
+  without a message closes the same way.
+
 - **A data folder of 0.18 or before (#2, D-56):** every command stopped and said to run
   `sirr migrate`. In a terminal the command now shows what will change (the lines of
   `sirr migrate --dry-run`, kept short) and asks `Migrate now? [Y/n]`: Enter or y migrates and

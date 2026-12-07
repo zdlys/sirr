@@ -2,6 +2,8 @@
 
 ## Not released yet
 
+- A live view whose run ended without a message (after Reset and Stop, or a Stop alone) closes by itself and the status bar says why: SIRR keeps no empty session. It stayed with a red message, buttons that failed ("not a session folder") and "the session is kept" in the Output. A live Together tab whose sessions all ended so closes too.
+
 - A data folder of 0.18 or before stopped the extension with "sirr report --serve ended with
   code 1". It now asks to migrate it, with what changes and a Migrate button, and starts after
   Migrate without a reload. Without it the views say how to migrate later (SIRR: Migrate the
