@@ -1,5 +1,10 @@
 # Changelog
 
+## Not released yet
+
+- Problems of a rules file: every problem of the file at each save (before, often only the first),
+  each on the line of the key it is about, else of its section.
+
 ## 1.0.7
 
 - No change in the extension; it is licensed under the GNU General Public License, version 3 or later.

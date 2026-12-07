@@ -14,15 +14,12 @@ from __future__ import annotations
 
 import configparser
 import difflib
-import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from sirr.core.rules import WILDCARD, Rule, RulesError, format_path, load_rules, split_section
+from sirr.core.rules import WILDCARD, Rule, RulesError, format_path, read_rules
 from sirr.protocols.rules_analysis import Table, analyse, check_condition, decision_tables
 from sirr.protocols.schema import SchemaField
-
-_SECTION = re.compile(r"^\s*\[(.+)\]\s*$")
 
 
 def rules_template(protocol: str, fields: list[SchemaField]) -> str:
@@ -75,7 +72,8 @@ class Problem:
     def __str__(self) -> str:
         where = f"line {self.line}" if self.line else "file"
         prefix = "" if self.severity == "error" else f"{'note' if self.severity == 'info' else 'warning'}: "
-        return f"  {where:<9} [{self.section}]  {prefix}{self.message}"
+        section = f"[{self.section}]  " if self.section else ""
+        return f"  {where:<9} {section}{prefix}{self.message}"
 
     def as_json(self) -> dict[str, object]:
         return {"line": self.line or None, "section": self.section, "severity": self.severity,
@@ -120,41 +118,45 @@ class CheckResult:
 def check_rules(path: Path, fields: list[SchemaField] | None, table: str | None = None) -> CheckResult:
     """Problems of a rules file; with ``fields`` (the schema's), against the schema too.
 
-    With ``table`` ("" for every field, or a field path), the result also holds
-    the decision tables of the rules.
+    Every problem of the file is listed: those of its syntax, and for the rules that could
+    be read, those against the schema. Each is on the line of the key it is about, else of
+    its section. With ``table`` ("" for every field, or a field path), the result also holds
+    the decision tables of the rules (none while the file has a syntax problem).
     """
-    lines = _section_lines(path)
     try:
-        rules = load_rules(path)
+        read = read_rules(path)
     except RulesError as exc:
-        message, section = str(exc), _section_of(str(exc))
-        message = message.removeprefix(f"[{section}] ") if section else message
-        return CheckResult([Problem(_line_of(str(exc), lines), section, message)], 0)
+        return CheckResult([Problem(0, "", str(exc))], 0)
+    rules = read.rules
+    problems = [Problem(problem.line, problem.section, problem.message) for problem in read.problems]
+    places = {rule.id: where for rule, where in zip(rules, read.lines, strict=True)}
+    lines = {rule_id: where.get("", 0) for rule_id, where in places.items()}
     by_path = {item.path: item for item in fields} if fields is not None else None
-    tables = decision_tables(rules, table or None, by_path) if table is not None else None
+    tables = decision_tables(rules, table or None, by_path) if table is not None and not problems else None
     for item in tables or []:
         for row in item.rows:
             row.line = lines.get(row.rule)
     if by_path is None:
-        return CheckResult([], len(rules), tables)
-    problems: list[Problem] = []
+        return CheckResult(problems, len(rules), tables)
     known: list[Rule] = []
     for rule in rules:
         text = _section_name(rule)
         general = format_path(tuple(WILDCARD if isinstance(p, int) else p for p in rule.pattern))
-        line = lines.get(rule.id, 0)
+        where = places[rule.id]
+        line = where.get("", 0)
         item = by_path.get(general)
         if item is None:
             close = difflib.get_close_matches(general, list(by_path), n=1, cutoff=0.6)
             hint = f" (did you mean {close[0]}?)" if close else ""
             problems.append(Problem(line, text, f"no such field in the schema{hint}"))
             continue
-        found = _check_values(rule, item, text, line)
-        found += [Problem(line, text, finding.message, finding.severity)
+        found = _check_values(rule, item, text, where)
+        found += [Problem(where.get("when", line), text, finding.message, finding.severity)
                   for finding in check_condition(rule, by_path)]
         problems += found
         if not any(problem.severity == "error" for problem in found):
             known.append(rule)
+    problems.sort(key=lambda problem: problem.line)
     problems += [Problem(lines.get(finding.rule.id, 0), _section_name(finding.rule), finding.message,
                          finding.severity) for finding in analyse(known, by_path)]
     return CheckResult(problems, len(rules), tables)
@@ -165,21 +167,26 @@ def _section_name(rule: Rule) -> str:
     return f"{path} #{rule.label}" if rule.label else path
 
 
-def _check_values(rule: Rule, item: SchemaField, text: str, line: int) -> list[Problem]:
+def _check_values(rule: Rule, item: SchemaField, text: str, where: dict[str, int]) -> list[Problem]:
+    """The problems of a rule against its field, each on the line of its key (``where``)."""
+    def at(*keys: str) -> int:
+        return next((where[key] for key in keys if key in where), where.get("", 0))
+
     problems = []
     if item.is_structure:
-        return [Problem(line, text, "is a structure: rules apply to the fields inside it")]
+        return [Problem(at(), text, "is a structure: rules apply to the fields inside it")]
     numeric = item.kind in ("integer", "float", "enum")
     if (rule.minimum is not None or rule.maximum is not None) and not numeric and item.kind != "computed":
-        problems.append(Problem(line, text, f"min/max need a number, but this field is {item.describe()}"))
+        problems.append(Problem(at("min", "max"), text, f"min/max need a number, but this field is {item.describe()}"))
     if rule.never_decreases and item.kind not in ("integer", "float", "computed"):
-        problems.append(Problem(line, text, f"never_decreases needs a number, but this field is {item.describe()}"))
+        problems.append(Problem(at("never_decreases"), text,
+                                f"never_decreases needs a number, but this field is {item.describe()}"))
     if rule.minimum is not None and rule.maximum is not None and rule.minimum > rule.maximum:
-        problems.append(Problem(line, text, f"min {rule.minimum:g} is greater than max {rule.maximum:g}"))
+        problems.append(Problem(at("min"), text, f"min {rule.minimum:g} is greater than max {rule.maximum:g}"))
     if item.kind == "integer" and item.minimum is not None and item.maximum is not None:
         for name, limit in (("min", rule.minimum), ("max", rule.maximum)):
             if limit is not None and not item.minimum <= limit <= item.maximum:
-                problems.append(Problem(line, text, f"{name} {limit:g} is outside what a "
+                problems.append(Problem(at(name), text, f"{name} {limit:g} is outside what a "
                                         f"{item.type_name} can hold ({item.minimum} .. {item.maximum})"))
     if item.kind == "enum":
         names = {name.lower() for name, _ in item.enum_values}
@@ -187,12 +194,12 @@ def _check_values(rule: Rule, item: SchemaField, text: str, line: int) -> list[P
         for value in rule.expected:
             if value.lower() not in names and not _is_number_in(value, numbers):
                 choices = ", ".join(name for name, _ in item.enum_values)
-                problems.append(Problem(line, text, f"{value!r} is not a value of enum "
+                problems.append(Problem(at("expected"), text, f"{value!r} is not a value of enum "
                                         f"{item.enum_name} ({choices})"))
     if item.kind == "boolean":
         for value in rule.expected:
             if value.lower() not in ("true", "false", "yes", "no", "on", "off", "1", "0"):
-                problems.append(Problem(line, text, f"{value!r} is not true or false"))
+                problems.append(Problem(at("expected"), text, f"{value!r} is not true or false"))
     return problems
 
 
@@ -201,42 +208,6 @@ def _is_number_in(text: str, numbers: set[int]) -> bool:
         return int(text, 0) in numbers
     except ValueError:
         return False
-
-
-def _section_lines(path: Path) -> dict[str, int]:
-    """Line numbers of the active ``[section]`` headers, by rule ID."""
-    found: dict[str, int] = {}
-    try:
-        text = path.read_text(encoding="utf-8-sig")
-    except (OSError, UnicodeDecodeError):
-        return found
-    for number, line in enumerate(text.splitlines(), start=1):
-        match = _SECTION.match(line)
-        if match:
-            found.setdefault(_rule_id(match.group(1).strip()), number)
-    return found
-
-
-def _rule_id(section: str) -> str:
-    try:
-        path, label = split_section(section)
-    except RulesError:
-        return section
-    return f"{format_path(path)}#{label}" if label else format_path(path)
-
-
-def _section_of(message: str) -> str:
-    # The section that starts a message: "[items[*].value #hot] when: ..."; [*] and [2] inside.
-    match = re.search(r"\[(\S.*?)\](?=\s|$)", message)
-    return match.group(1) if match else ""
-
-
-def _line_of(message: str, lines: dict[str, int]) -> int:
-    section = _section_of(message)
-    if section and _rule_id(section) in lines:
-        return lines[_rule_id(section)]
-    match = re.search(r"line (\d+)", message)
-    return int(match.group(1)) if match else 0
 
 
 __all__ = ["CheckResult", "Problem", "check_rules", "configparser", "rules_template"]

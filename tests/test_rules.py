@@ -19,7 +19,7 @@ from sirr.core import (
     load_rules,
     process_packet,
 )
-from sirr.core.rules import WILDCARD, parse_path
+from sirr.core.rules import WILDCARD, parse_path, read_rules
 from sirr.decoding import EnumValue, KaitaiDecoder, NormalizedStruct
 from sirr.network import RawPacket
 
@@ -82,7 +82,7 @@ def test_load_rules(tmp_path: Path) -> None:
         ("[a]\nmin = 5\nmax = 1\n", "min must not be greater than max"),
         ("[a..b]\nmin = 1\n", "invalid field path"),
         ("[DEFAULT]\nmin = 1\n[a]\nmax = 2\n", r"\[DEFAULT\]"),
-        ("min = 1\n", "invalid INI syntax"),
+        ("min = 1\n", r"before the first \[section\]"),
     ],
 )
 def test_invalid_rules_files(tmp_path: Path, content: str, message: str) -> None:
@@ -90,6 +90,58 @@ def test_invalid_rules_files(tmp_path: Path, content: str, message: str) -> None
     path.write_text(content, encoding="utf-8")
     with pytest.raises(RulesError, match=message):
         load_rules(path)
+
+
+def test_every_problem_is_read(tmp_path: Path) -> None:
+    """#9: every problem of the file, each on the line of its key (else of its section); a
+    section with a problem gives no rule; load_rules stops at the first problem."""
+    path = tmp_path / "rules.ini"
+    path.write_text("[header.version]\nexpected = 1\n\n[t]\nmin = 125\nmax = -40\n\n[ts]\nnever_decreases = maybe\n\n"
+                    "[count]\nmax = ten\nfoo = 3\n\n[ok]\nmax = 2\n", encoding="utf-8")
+    read = read_rules(path)
+    assert [(p.line, str(p)) for p in read.problems] == [
+        (5, "[t] min must not be greater than max"),
+        (9, "[ts] never_decreases: expected true or false, got 'maybe'"),
+        (12, "[count] max: expected a number, got 'ten'"),
+        (13, "[count] unknown key 'foo'"),
+    ]
+    assert [rule.id for rule in read.rules] == ["header.version", "ok"]
+    assert read.lines == [{"": 1, "expected": 2}, {"": 15, "max": 16}]
+    with pytest.raises(RulesError, match=r"^\[t\] min must not be greater than max$"):
+        load_rules(path)
+
+
+def test_duplicates_in_sirr_words(tmp_path: Path) -> None:
+    """#9: a section or a key given twice is a problem like the others, said without the INI
+    parser's text, and the rest of the file is still read."""
+    path = tmp_path / "rules.ini"
+    path.write_text("[a]\nmax = 1\n\n[a]\nmin = 0\n  more\n\n[b #x]\nmax = 1\nMAX = 2\n\n[c]\nexpect = 1\n"
+                    "[c #y]\nmax = 5\n", encoding="utf-8")
+    read = read_rules(path)
+    assert [(p.line, str(p)) for p in read.problems] == [
+        (4, "[a] the section is already on line 1: for several rules on one field, "
+            "give each section its own label, such as [a #label]"),
+        (10, "[b #x] max is given twice (first on line 9): give each key once"),
+        (13, "[c] unknown key 'expect'"),
+    ]
+    assert [rule.id for rule in read.rules] == ["a", "c#y"]
+    assert str(tmp_path) not in str(read.problems)
+
+
+@pytest.mark.parametrize(
+    ("content", "problems"),
+    [
+        ("max = 1\n[a]\nmax = 2\n", [(1, "'max = 1' is before the first [section]")]),
+        ("[a]\nmax = 1\nnot a key\n[b]\nmin = x\n",
+         [(3, "[a] cannot read 'not a key'"), (5, "[b] min: expected a number")]),
+        ("[DEFAULT]\nmin = 1\n[a]\nexpected = 2\n", [(1, "[DEFAULT] section is not supported")]),
+    ],
+)
+def test_ini_problems_with_the_others(tmp_path: Path, content: str, problems: list[tuple[int, str]]) -> None:
+    path = tmp_path / "rules.ini"
+    path.write_text(content, encoding="utf-8")
+    read = read_rules(path)
+    assert [(p.line, str(p)[:len(text)]) for p, (_, text) in zip(read.problems, problems, strict=True)] == problems
 
 
 def test_missing_rules_file(tmp_path: Path) -> None:
