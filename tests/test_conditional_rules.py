@@ -230,11 +230,12 @@ class TestCheck:
             "when: header.version: 'idle' is not a number, but this field is u1: 0 .. 255",
             "when: device_name: conditions compare numbers, enums and booleans, but this field is text",
         ]
-        assert result.problems[0].line == 1 and result.problems[0].section == "status.fault #x"
+        # on the line of the condition (#9)
+        assert result.problems[0].line == 2 and result.problems[0].section == "status.fault #x"
 
     def test_star_pointing_at_another_array(self, tmp_path: Path) -> None:
         (problem,) = _check(tmp_path, "[samples[*].value #x]\nwhen = tags[*] == 3\nmax = 1\n").problems
-        assert problem.line == 1 and problem.section == "samples[*].value #x" and "same array" in problem.message
+        assert problem.line == 2 and problem.section == "samples[*].value #x" and "same array" in problem.message
 
     def test_analysis(self, tmp_path: Path) -> None:
         result = _check(tmp_path, (
@@ -364,14 +365,16 @@ class TestCheck:
                                            encoding="utf-8")
         assert main(["rules", "check", "demo", "--json"]) == EXIT_CONFIG_ERROR
         (problem,) = json.loads(capsys.readouterr().out)["problems"]
-        assert problem == {"line": 1, "section": "status.active #x", "severity": "error", "message":
+        assert problem == {"line": 2, "section": "status.active #x", "severity": "error", "message":
                            "when: status.mode: 'runing' is not a value of enum operating_mode "
                            "(idle, standby, running, fault)"}
 
     def test_a_load_error_names_the_labelled_section(self, tmp_path: Path) -> None:
         result = _check(tmp_path, "[a]\nmax = 1\n\n[items[*].value #hot]\nwhen = items[*].m ==\nmax = 2\n")
-        (problem,) = result.problems
-        assert (problem.line, problem.section) == (4, "items[*].value #hot")
+        # the line of its when; and the other sections are checked too (#9)
+        assert [(problem.line, problem.section) for problem in result.problems] == [
+            (1, "a"), (5, "items[*].value #hot")]
+        assert "no such field" in result.problems[0].message and "when: " in result.problems[1].message
 
 
 # -- sirr send -----------------------------------------------------------------------
