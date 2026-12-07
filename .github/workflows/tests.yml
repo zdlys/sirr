@@ -2,7 +2,7 @@ name: Tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, development]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -53,10 +53,6 @@ jobs:
         run: sirr --self-test
       - name: Tests
         run: pytest -n auto -m "${{ inputs.quick && 'not slow and not performance' || 'not performance' }}"
-      # Alone, after the others: a timing test measures this machine, not the tests beside it.
-      - name: Timing tests, alone
-        if: ${{ !cancelled() && !inputs.quick }}  # also after a failure above
-        run: pytest -m performance
 
   windows:
     name: Windows, Python 3.13 (${{ matrix.attempt }})
@@ -95,7 +91,67 @@ jobs:
         run: sirr --self-test
       - name: Tests
         run: pytest -n auto -m "${{ inputs.quick && 'not slow and not performance' || 'not performance' }}"
-      # Alone, after the others: a timing test measures this machine, not the tests beside it.
-      - name: Timing tests, alone
-        if: ${{ !cancelled() && !inputs.quick }}  # also after a failure above
+
+  ubuntu-timing:
+    name: Timing tests, Ubuntu 24.04 (does not block)
+    # Its own job (issue #12): a hosted runner's speed changes from run to run, so a failure
+    # here is looked at by a person and does not block a merge alone.
+    continue-on-error: true
+    runs-on: ubuntu-24.04
+    if: (github.event_name != 'workflow_dispatch' || inputs.only != 'windows') && !inputs.quick
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: 3.13
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Kaitai Struct compiler 0.11
+        run: |
+          curl -fsSL -o ksc.deb https://github.com/kaitai-io/kaitai_struct_compiler/releases/download/0.11/kaitai-struct-compiler_0.11_all.deb
+          echo "28d6b6ec917e394ed41cb6f62169a8f6b584d9a5242cbe0785b0568d95e032ea  ksc.deb" | sha256sum -c -
+          sudo apt-get install -y --no-install-recommends ./ksc.deb
+          kaitai-struct-compiler --version
+      - name: Install
+        run: pip install -e ".[dev]"
+      # Alone: a timing test measures this machine, not the tests beside it.
+      - name: Timing tests
+        run: pytest -m performance
+
+  windows-timing:
+    name: Timing tests, Windows (does not block)
+    # Its own job (issue #12): a hosted runner's speed changes from run to run, so a failure
+    # here is looked at by a person and does not block a merge alone.
+    continue-on-error: true
+    runs-on: windows-latest
+    if: (github.event_name != 'workflow_dispatch' || inputs.only != 'ubuntu') && !inputs.quick
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Kaitai Struct compiler 0.11
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri https://github.com/kaitai-io/kaitai_struct_compiler/releases/download/0.11/kaitai-struct-compiler-0.11.zip -OutFile ksc.zip
+          if ((Get-FileHash ksc.zip -Algorithm SHA256).Hash -ne "FF89389D9DC9E770D78A24AF328763CB1F8E7B31CE7766C9EDF10669A060F2A2") { throw "checksum mismatch" }
+          Expand-Archive ksc.zip -DestinationPath "$env:RUNNER_TEMP"
+          "$env:RUNNER_TEMP\kaitai-struct-compiler-0.11\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+      # In a virtual environment, as people install it from source: there python.exe is a
+      # launcher that starts the interpreter as its child, so a process's pid is not its
+      # interpreter's.
+      - name: Install, in a virtual environment
+        shell: pwsh
+        run: |
+          python -m venv .venv
+          .venv\Scripts\python.exe -m pip install -e ".[dev]"
+          "$PWD\.venv\Scripts" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+      # Alone: a timing test measures this machine, not the tests beside it.
+      - name: Timing tests
         run: pytest -m performance
