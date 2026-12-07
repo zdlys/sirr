@@ -168,7 +168,9 @@ the trash (Move to trash…).
   its sessions. Keys: ↑ ↓ PgUp PgDn Home End move in the list (End follows
   again while live); `n` / `N` the next / the previous row with a warning, an error or an
   unmatched message; `g` goes to a time of day (`09:12:14`), `+5` / `-5` rows or `+10s` /
-  `-10s` from the selected row; `?` the list of the keys. Each column shows its message's fields as a
+  `-10s` from the selected row; `s` (New session) and `r` (Reset) on every port a live Together view
+  shows (D-57: `r` asks once and names each port and its sessions; if one port cannot start its
+  next session, nothing goes to the trash and a warning names that port); `?` the list of the keys. Each column shows its message's fields as a
   tree, as the session tab's message panel (⌄ / › on structures and arrays, the values on the
   right; the first level open). The tree has one fold state for all columns: a click on a node
   folds or unfolds it, by its path, in every column, so the sessions stay side by side line for

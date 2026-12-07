@@ -20,6 +20,13 @@
   same field and the same condition (they differ only by their label or by an index) are one
   row, as the CodeLens counts them.
 
+- **VS Code, live Together tab:** `r` (Reset) and `s` (New session) did nothing. They now act on
+  every port that the tab shows (D-57, #5). `s` keeps the sessions and starts the next ones. `r`
+  first asks in one question that names each port and its sessions; then every port starts its
+  next session, and only when every port did, the ended sessions go to the trash. If one port
+  cannot start its next session, nothing goes to the trash and a warning names that port. A port
+  of the tab where nothing is recorded now is left out and named.
+
 - **Rules check:** `sirr rules check` stopped at the first problem of some kinds (`min` above
   `max`, a value that is not a number or not true or false, an unknown key, a `when` it cannot
   read, a section or key given twice) and said "1 problem found"; the other problems of the

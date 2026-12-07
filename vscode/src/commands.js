@@ -12,6 +12,7 @@ const { execFile } = require("child_process");
 const F = require("./forms");
 const { parseRunArgs, startBodyOf, runWords, nextPort, portOfRun, samePathText, buildTarget, stopAllQuestion, trashSessionQuestion,
         replayRange, replayArgs, sessionPathOf, resetQuestion, sessionSwitchText, andList, restartQuestion,
+        togetherPorts, togetherResetQuestion, togetherSwitched, togetherSwitchText,
         pendingWith, pendingWithout, pendingRemove, REMOVE_KINDS, removalPlan, removalQuestion, nothingToRemove, refusedText,
         sendLineParts, targetText, sameTarget, fileTarget, targetFileOf, targetFileName, sendWordsKey, sendCommandWords, shellWords,
         startingTitle, progressAfter, stopNothingText, addedText, addToPortItems } = require("./helpers");
@@ -481,6 +482,7 @@ function registerCommands(context, api, views, output, refresh, tools, rules, se
       starts the next; the live views move to the next sessions (live.follow). Reset asks first
       in a modal question; the ended sessions go to the trash. */
   async function switchSessions(action, ctx) {
+    if (ctx && ctx.together) return switchTogether(action, ctx.together);
     const tab = sessions.tabOf(ctx);
     const path = ctx && ctx.session ? String(ctx.session) : tab ? String(tab.path) : null;
     if (!path) { vscode.window.showInformationMessage("SIRR: open a live view first (a port that listens in Monitor)."); return null; }
@@ -507,6 +509,47 @@ function registerCommands(context, api, views, output, refresh, tools, rules, se
     vscode.window.setStatusBarMessage(`SIRR: ${sessionSwitchText(answer, action)}`, 5000);
     if (answer.ok === false) vscode.window.showWarningMessage(`SIRR: ${sessionSwitchText(answer, action)}`);
     return answer;
+  }
+
+  /** D-57 (#5): s and r of a live Together tab act on every port it shows (`together.sessions`:
+      the tab's sessions, {path, count, running}). What can be checked is checked before a port
+      changes: the server answers, which ports are recorded now (a port where nothing is recorded
+      is left out and named), the question of r. Then every port starts its next session at once
+      (/api/session-save, as s). Only when every port did, r moves the ended sessions to the trash
+      (/api/session-delete, one by one): a port that cannot switch leaves every session where it is.
+      The tab follows the next sessions (live.follow); the status bar says what was done, a warning
+      what failed and on which port. */
+  async function switchTogether(action, together) {
+    let running;
+    try { running = (await api.get("running")).runs || []; }
+    catch (error) { vscode.window.showErrorMessage(`SIRR: the SIRR server did not answer (${errorText(error)}); nothing was changed.`); return null; }
+    const plan = togetherPorts(together.sessions, running);
+    if (!plan.ports.length) {
+      vscode.window.showInformationMessage("SIRR: nothing in this Together tab is recorded now. New session (s) and Reset (r) work in a live view.");
+      return null;
+    }
+    const ports = plan.ports.map(p => p.port);
+    if (action === "reset") {
+      const ask = togetherResetQuestion(plan);
+      const yes = await vscode.window.showWarningMessage(ask.message, { modal: true, detail: ask.detail }, ask.button);
+      if (yes !== ask.button) return null;
+      for (const port of ports) live.quiet(port, true);  // no file of the ending sessions is read while they move
+      await new Promise(resolve => setTimeout(resolve, QUIET_MS));
+    }
+    const results = await Promise.all(ports.map(port => call("session-save", { port }).then(answer => ({ port, answer }), error => ({ port, error: errorText(error) }))));
+    const kept = [];
+    if (action === "reset" && togetherSwitched(results)) {
+      for (const row of results.flatMap(r => r.answer.runs || [])) {
+        if (!row || !row.ended || row.removed) continue;
+        try { await call("session-delete", { path: row.ended }); } catch (error) { kept.push({ path: String(row.ended), error: errorText(error) }); }
+      }
+    }
+    await live.follow({ runs: results.flatMap(r => (r.answer && r.answer.runs) || []) });
+    if (action === "reset") for (const port of ports) live.quiet(port, false);
+    const said = togetherSwitchText(action, plan, results, kept);
+    vscode.window.setStatusBarMessage(`SIRR: ${said.text}`, 5000);
+    if (!said.ok) vscode.window.showWarningMessage(`SIRR: ${said.text}`);
+    return results;
   }
 
   async function runOfActiveTab() {

@@ -4890,7 +4890,7 @@ def test_the_keys_guide_has_the_keys_of_docs_keys_md() -> None:
     keys = [row[0] for row in got["rows"]]
     assert len(keys) == len(set(keys)) and all(" " not in key for key in keys)  # one row for each key
     assert got["groups"] == ["Move in the list", "Find anomalies", "Look at a field", "The session", "Other views"]
-    assert [g["group"] for g in got["together"]] == ["Move in the list", "Find anomalies", "Look at a field", "Other views"]
+    assert [g["group"] for g in got["together"]] == ["Move in the list", "Find anomalies", "Look at a field", "The session", "Other views"]
     session = {k["key"]: k["what"] for g in got["session"] for k in g["keys"]}
     assert session["s"].startswith("New session: keep this one, start the next") and session["t"].startswith("Together")
     assert session["?"] == "this guide (? or Esc closes it)"
