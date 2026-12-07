@@ -11,7 +11,7 @@ from sirr.recording import RecordUnavailable, SessionReader
 from sirr.report import ReportServer, open_report, recording_root
 from sirr.ui.anomalies import anomaly_lines, run_review
 from sirr.viewer import open_in_browser
-from sirr.cli.common import EXIT_CONFIG_ERROR, EXIT_OK, EXIT_STARTUP_ERROR, PROG_NAME, _session_argument, _sessions_of, data_folder
+from sirr.cli.common import EXIT_CONFIG_ERROR, EXIT_OK, EXIT_STARTUP_ERROR, PROG_NAME, _no_sessions, _session_argument, _sessions_of, data_folder
 
 
 def review_main(argv: Sequence[str]) -> int:
@@ -21,8 +21,9 @@ def review_main(argv: Sequence[str]) -> int:
         description="Show the anomalies of a recorded session: rule warnings, decoding "
         "errors and dropped datagrams, each with its message.",
     )
-    parser.add_argument("session", metavar="NAME", help="a protocol (its sessions are listed to choose "
-                        "from), protocol@port, or a session folder")
+    parser.add_argument("session", metavar="NAME", help="RUN/SESSION as SIRR prints it "
+                        "(meter@5005/20261124-145800), a protocol or protocol@port (its sessions are listed "
+                        "to choose from), or a session folder")
     parser.add_argument("--collapse-threshold", type=int, default=16, metavar="N",
                         help="arrays longer than this start collapsed (default: %(default)s)")
     args = parser.parse_args(argv)
@@ -49,8 +50,8 @@ def report_main(argv: Sequence[str]) -> int:
         "of its sessions. A session that sirr run is recording is shown live, and the viewer's "
         "Monitor screen starts and stops runs and sends.",
     )
-    parser.add_argument("folder", nargs="?", metavar="NAME", help="a protocol, protocol@port, or a "
-                        "session or recording folder")
+    parser.add_argument("folder", nargs="?", metavar="NAME", help="RUN/SESSION as SIRR prints it "
+                        "(meter@5005/20261124-145800), a protocol, protocol@port, or a session or recording folder")
     parser.add_argument("--no-browser", action="store_true", help="only print the address")
     parser.add_argument("--serve", action="store_true",
                         help="for a program that starts the server: print one JSON line with the address, "
@@ -60,14 +61,16 @@ def report_main(argv: Sequence[str]) -> int:
         folder = data_folder().recordings
     elif Path(args.folder).is_dir():
         folder = Path(args.folder)
-    elif Path(args.folder).parent != Path(".") or Path(args.folder).suffix:
-        print(f"{PROG_NAME}: not a session folder: {args.folder}", file=sys.stderr)
-        return EXIT_CONFIG_ERROR
+    elif Path(args.folder).parent != Path(".") or Path(args.folder).suffix or "\\" in args.folder:
+        session = _session_argument(args.folder)  # RUN/SESSION as SIRR prints it
+        if isinstance(session, str):
+            print(f"{PROG_NAME}: {session}", file=sys.stderr)
+            return EXIT_CONFIG_ERROR
+        folder = session
     else:
         folders, sessions = _sessions_of(args.folder)
         if not sessions:
-            print(f"{PROG_NAME}: no session recorded yet for {args.folder} (in {data_folder().recordings})",
-                  file=sys.stderr)
+            print(f"{PROG_NAME}: {_no_sessions(args.folder)}", file=sys.stderr)
             return EXIT_CONFIG_ERROR
         # One folder (meter@5005) opens its session list; several ports open the recordings.
         folder = folders[0] if len(folders) == 1 else data_folder().recordings
@@ -120,8 +123,9 @@ def export_main(argv: Sequence[str]) -> int:
         "the data folder, named after the session (demo@5000-20261111-090000.csv); a file that "
         f"exists is never replaced. {PROG_NAME} open exports shows the folder.",
     )
-    parser.add_argument("session", metavar="NAME", help="a protocol (its sessions are listed to "
-                        "choose from), protocol@port, or a session folder")
+    parser.add_argument("session", metavar="NAME", help="RUN/SESSION as SIRR prints it "
+                        "(meter@5005/20261124-145800), a protocol or protocol@port (its sessions are listed "
+                        "to choose from), or a session folder")
     output = parser.add_mutually_exclusive_group(required=True)
     output.add_argument("--jsonl", action="store_true", help="write JSONL")
     output.add_argument("--csv", action="store_true", help="write CSV (needs --fields)")
@@ -238,22 +242,14 @@ def _delete_session(text: str, yes: bool) -> int:
     from sirr.protocols.library import LibraryError, delete_session, refuse_recorded_now, session_folder
 
     data = data_folder()
+    chosen = _session_argument(text, newest=False)  # a protocol: never the newest one without a question
     try:
-        session = session_folder(data, text)
+        if isinstance(chosen, str) and not Path(text).is_dir():
+            raise LibraryError(chosen)
+        session = session_folder(data, text if isinstance(chosen, str) else str(chosen))  # one of recordings/ only
     except LibraryError as exc:
-        if Path(text).parent != Path(".") or Path(text).suffix or Path(text).is_dir():
-            print(f"{PROG_NAME}: {exc}", file=sys.stderr)
-            return EXIT_CONFIG_ERROR
-        if not sys.stdin.isatty():  # a protocol: never the newest one without a question
-            print(f"{PROG_NAME}: give the session to delete: its folder, or RUN/SESSION "
-                  f"(meter@5005/20261124-145800); a protocol's sessions are listed to choose from only "
-                  f"in a terminal", file=sys.stderr)
-            return EXIT_CONFIG_ERROR
-        chosen = _session_argument(text)
-        if isinstance(chosen, str):
-            print(f"{PROG_NAME}: {chosen}", file=sys.stderr)
-            return EXIT_CONFIG_ERROR
-        session = chosen.resolve()
+        print(f"{PROG_NAME}: {exc}", file=sys.stderr)
+        return EXIT_CONFIG_ERROR
     name = f"{session.parent.name}/{session.name}"
     try:
         refuse_recorded_now(session)  # said before the question: there is nothing to decide

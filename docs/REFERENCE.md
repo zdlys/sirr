@@ -71,18 +71,18 @@ Protocols, rules, settings, recordings and exports are kept in one folder: `%USE
 | `sirr rules edit NAME [--rules R]` | Open the rules file in your editor; every save is checked in the terminal. `--rules R` must name a rules file that exists |
 | `sirr rules copy NAME NEW [--from R]` | Write `protocols/NAME/NEW.rules.ini` as a copy of `NAME.rules.ini` (or of `R.rules.ini` with `--from R`); a name that exists is refused. `--rules NEW` then selects it |
 | `sirr send NAME --port N [--host H] [--rules R] [--keep] [--save LAB]` | Send generated messages of protocol NAME to port N, following its rules; `--invalid N`, `--truncate N` for warnings and decode errors (see [Synthetic test traffic](#synthetic-test-traffic)); `--keep` writes every message to `sent/`; `--save LAB` adds the arguments to `saved/LAB.send`, which `sirr send --saved LAB` sends again, all lines at the same time |
-| `sirr replay NAME [--from W] [--until W]` | Send one of NAME's sessions again to the port it was recorded on, byte for byte and with its recorded timing; a running `sirr run` there records it anew with today's parser and rules |
-| `sirr report [FOLDER\|NAME]` | Open the recording viewer (see [Recording viewer](#recording-viewer)) |
+| `sirr replay SESSION\|NAME [--from W] [--until W]` | Send a session (or one of NAME's sessions) again to the port it was recorded on, byte for byte and with its recorded timing; a running `sirr run` there records it anew with today's parser and rules |
+| `sirr report [SESSION\|FOLDER\|NAME]` | Open the recording viewer (see [Recording viewer](#recording-viewer)) |
 | `sirr review SESSION\|NAME` | The anomalies of a session in the terminal (see [Anomaly mode](#anomaly-mode)) |
 | `sirr export SESSION\|NAME --jsonl\|--csv` | Write a session as JSONL or CSV into `exports/` (see [Export](#export)) |
-| `sirr session delete SESSION [--yes]` | Move a session folder to the data folder's `.trash` (after asking), to `.trash/<time>-<run>-<session>/recordings/<run>/<session>/`. SESSION is the folder, or `demo@5000/20261111-090000` in the recordings (a protocol name lists its sessions to choose from, only in a terminal). A session that is recorded now is refused: stop its run first |
+| `sirr session delete SESSION [--yes]` | Move a session folder to the data folder's `.trash` (after asking), to `.trash/<time>-<run>-<session>/recordings/<run>/<session>/`. SESSION is the folder, or `demo@5000/20261111-090000` in the recordings (a protocol name or `demo@5000` lists its sessions to choose from, only in a terminal). A session that is recorded now is refused: stop its run first |
 | `sirr migrate [--dry-run]` | Move a data folder of 0.18 or before to this layout: each config becomes a saved run (`saved/NAME.run`), rules files move next to their protocol, changed settings go to `protocols/<p>/<p>.ini`, `configs/` and `rules/` go to `.trash/`; recordings stay. While `configs/` exists, every other command asks `Migrate now? [Y/n]` in a terminal (after the changes, kept short) and goes on after a yes; without a terminal, or after n, it stops with exit code 1 and names it |
 | `sirr config copy\|edit ...` | Gone with 0.19: prints the command to use instead (one release) |
 | `sirr open exports\|recordings\|protocols` | Open that folder of the data folder in the file manager (Explorer, Finder, or the desktop's on Linux); without a desktop, print its path |
 | `sirr --version`, `--help` | Version; the list of commands. `sirr COMMAND --help` describes a command |
 | `sirr --self-test` | Check the installation: Python, packages, the data folder, decoding, rules, the Kaitai compiler and a UDP port; each check prints OK or FAIL |
 
-Where a session is expected, a protocol name lists its sessions on every port to choose from, and `meter@5005` those of one port (Enter takes the newest; without a terminal, the newest is used and named). `report meter@5005` opens that session list in the viewer. `python -m sirr` works the same as `sirr`.
+Where a session is expected (`review`, `export`, `replay`, `report`, `session delete`), it is named in the same forms: RUN/SESSION as SIRR prints it (`meter@5005/20261124-145800`, also with `\` on Windows), a session folder, or RUN alone. RUN alone is `meter@5005` (the sessions of one port) or a protocol name (its sessions on every port): its only session, else a list to choose from (Enter takes the newest; without a terminal, the newest is used and named; `session delete` refuses it without a terminal). `report meter@5005` opens that session list in the viewer. A name that matches nothing is refused with these forms and, when the run exists, its sessions (newest first). `python -m sirr` works the same as `sirr`.
 
 ### Adding a protocol
 
@@ -191,7 +191,7 @@ When stdin or stdout is not a terminal (for example when output is redirected), 
 | `o` | Open the session in the recording viewer |
 | `s`, `r` | Ignored, so that a second press does not end the new session |
 
-`sirr review SESSION` opens the same mode for any recorded session (a session folder, or a protocol name to choose one of its sessions); there `q` quits. It reads only the session folder, so it also works for sessions copied from another machine, and for sessions that were not shut down properly.
+`sirr review SESSION` opens the same mode for any recorded session (RUN/SESSION as SIRR prints it, a session folder, or a protocol name to choose one of its sessions); there `q` quits. It reads only the session folder, so it also works for sessions copied from another machine, and for sessions that were not shut down properly.
 
 ### Sessions and recording
 
@@ -238,6 +238,7 @@ Sessions recorded by versions before 0.7 (JSONL data files) cannot be read by th
 ```sh
 sirr export demo --jsonl                                             # choose one of the sessions of the demo protocol
 sirr export demo --csv --fields header.sequence,status.mode
+sirr export demo@5000/20261111-090000 --jsonl                       # the session as SIRR prints it
 sirr export <data folder>/recordings/demo@5000/20261111-090000 --jsonl --from 09:10 --to 09:15 --only-anomalies
 sirr open exports
 ```
@@ -269,7 +270,7 @@ For example, `jq 'select(.decode_status == "error") | .error.kind' <data folder>
 
 ### Recording viewer
 
-`sirr report [NAME|FOLDER]` opens the recording viewer in Chrome or Edge for a protocol (`meter`, all its ports), `meter@5005` (the list of its sessions), a session folder or a recording folder; without an argument all recordings of the data folder are listed. `--no-browser` only prints the address. The program serves the viewer and answers its questions on 127.0.0.1 only, so other computers cannot reach it; the address carries a random token for this run, so other users of the same computer cannot read the recordings either. It serves until Ctrl+C. The viewer loads nothing from the internet. In the anomaly mode, `o` opens it for the ended session (served by the running program).
+`sirr report [NAME|FOLDER]` opens the recording viewer in Chrome or Edge for a protocol (`meter`, all its ports), `meter@5005` (the list of its sessions), a session (`meter@5005/20261124-145800` or its folder) or a recording folder; without an argument all recordings of the data folder are listed. `--no-browser` only prints the address. The program serves the viewer and answers its questions on 127.0.0.1 only, so other computers cannot reach it; the address carries a random token for this run, so other users of the same computer cannot read the recordings either. It serves until Ctrl+C. The viewer loads nothing from the internet. In the anomaly mode, `o` opens it for the ended session (served by the running program).
 
 - **Monitor and Send.** The **Monitor** button (`M`) opens a screen on the control API: what listens (Stop, Save… as a saved run, a click opens the live session), the saved runs (▶ / ■ per file and per line, ✕, add a line; with one saved run only its ports are shown), recent runs (▶), "listen on a port…" (with or without a protocol), a Send form (Start sending, Save to…, saved sends, Stop sending) and the protocols. Every action shows the command line the program ran; an error is the command's own message. D-25 in [docs/DECISIONS.md](DECISIONS.md).
 - **The server also starts and stops runs.** The viewer's server is the control plane of every UI (D-30): `POST /api/start`, `/api/stop`, `/api/send`, `/api/saved-add` and `/api/saved-remove` do what the commands of the same name do and answer with the command line they stand for; `GET /api/protocols`, `/api/saved` and `/api/running` list what there is. A start spawns one detached `sirr run` (or `sirr send`) process whose output goes to `.running/<name>.log`. Everything stays on 127.0.0.1 and needs the run's token, in the address or in the JSON body; a request must name 127.0.0.1 or localhost as its host, and a POST from a web page must come from the server's own page. `POST /api/send-stop` with a `pid` ends a send or replay that SIRR knows (one the server started, or one with a status file in `.sending/`) and refuses any other process. `GET /api/sends` lists the sends that run now, those the server started and those started in a terminal (`started_here`), each with `sent`, `rate`, `count`, `left`, `last` and, for a saved send, each line (`saved.lines`: its target, `sent`, `count`, `rate`, `left` and `state`, sending, ended or failed); the totals are the sums. `sirr report --serve` prints one JSON line with the address, the port and the token, opens no browser and stops when its standard input closes: for a program that starts the server.

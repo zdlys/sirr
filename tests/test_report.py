@@ -413,7 +413,7 @@ class TestReportCommand:
         assert main(["report", str(tmp_path / "missing")]) == EXIT_CONFIG_ERROR
         assert "not a session folder" in capsys.readouterr().err
         assert main(["report", "nothing"]) == EXIT_CONFIG_ERROR
-        assert "no session recorded yet for nothing" in capsys.readouterr().err
+        assert "there is no protocol 'nothing' and no recording of it" in capsys.readouterr().err
 
 
 def _exported(capsys: pytest.CaptureFixture[str]) -> Path:
@@ -563,6 +563,64 @@ class TestSessionChoice:
         assert f"Wrote 40 messages to " in listing and f"d-{two[0].name}.jsonl" in listing
         assert main(["export", "d", "--jsonl"]) == EXIT_OK  # Enter: newest
         assert f"d-{two[1].name}.jsonl" in out.getvalue()
+
+
+    def test_every_command_takes_the_session_name_sirr_prints(
+        self, two: list[Path], data_folder: Path, monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """RUN/SESSION as SIRR prints it (meter@5005/20261124-145800), RUN alone and a folder."""
+        import sys
+        from types import SimpleNamespace
+
+        recordings = data_folder / "recordings"
+        (recordings / "d").rename(recordings / "d@5005")
+        first, second = (recordings / "d@5005" / path.name for path in two)
+        monkeypatch.setattr(sys, "stdin", SimpleNamespace(isatty=lambda: False))
+        assert main(["review", f"d@5005/{first.name}"]) == EXIT_OK
+        assert str(first) in capsys.readouterr().out
+        assert main(["review", f"d@5005\\{first.name}"]) == EXIT_OK  # as Windows writes it
+        assert str(first) in capsys.readouterr().out
+        assert main(["export", f"d@5005/{first.name}", "--jsonl", "--to", "#1"]) == EXIT_OK
+        assert f"d@5005-{first.name}.jsonl" in capsys.readouterr().out
+        assert main(["export", "d@5005", "--jsonl", "--to", "#1"]) == EXIT_OK  # RUN alone: the newest
+        assert f"d@5005-{second.name}.jsonl" in capsys.readouterr().out
+        assert main(["export", str(first), "--jsonl", "--to", "#2"]) == EXIT_OK  # a folder
+        opened: list[Path] = []
+
+        class Server:
+            port, token = 1, "t"
+
+            def __init__(self, root: Path) -> None:
+                pass
+
+            def url(self, folder: Path) -> str:
+                opened.append(folder)
+                return "http://127.0.0.1:1/"
+
+            def serve_forever(self) -> None:
+                pass
+
+            def stop(self) -> None:
+                pass
+
+        monkeypatch.setattr("sirr.cli.sessions.ReportServer", Server)
+        assert main(["report", f"d@5005/{first.name}", "--no-browser"]) == EXIT_OK
+        assert main(["report", f"d@5005\\{second.name}", "--no-browser"]) == EXIT_OK
+        assert main(["report", "d@5005", "--no-browser"]) == EXIT_OK  # RUN alone: its session list
+        assert opened == [first.resolve(), second.resolve(), (recordings / "d@5005").resolve()]
+        capsys.readouterr()
+        # A name that matches nothing: the forms, and the sessions of the run when it exists.
+        for command in (["review"], ["export", "--jsonl"], ["replay"], ["report"], ["session", "delete"]):
+            assert main([*command[:1], *command[1:2], "d@5005/20200101-000000", *command[2:]]) == EXIT_CONFIG_ERROR
+            err = capsys.readouterr().err
+            assert err.startswith("sirr: no session d@5005/20200101-000000: give RUN/SESSION as SIRR prints it"), command
+            assert f"the sessions of d@5005 (newest first): {second.name}, {first.name}" in err, command
+        assert main(["review", "other@1/20200101-000000"]) == EXIT_CONFIG_ERROR
+        assert capsys.readouterr().err.endswith("RUN alone for its sessions (meter@5005, or a protocol for all "
+                                                "its ports), or a session folder\n")
+        assert main(["session", "delete", f"d@5005/{first.name}", "--yes"]) == EXIT_OK
+        assert not first.exists()
 
 
 class TestSameMoment:

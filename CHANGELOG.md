@@ -12,6 +12,13 @@
   refused when it is added, with the reason the start would give. This holds for VS Code and
   the browser viewer too (Add a line…, Save… of a run, the listen form with a saved run).
 
+- **Session names:** SIRR prints a session as `meter@5005/20261204-232724`, and
+  `sirr session delete` took that name, but `sirr review`, `sirr export`, `sirr replay` and
+  `sirr report` refused it ("not a session folder"); they took only the folder or
+  `meter@5005`. Every command that takes a session now takes the same forms: RUN/SESSION as
+  SIRR prints it, RUN alone (its sessions, as before) and a session folder. A name that
+  matches nothing is refused with these forms and, when the run exists, its sessions.
+
 - **A data folder of 0.18 or before (#2, D-56):** every command stopped and said to run
   `sirr migrate`. In a terminal the command now shows what will change (the lines of
   `sirr migrate --dry-run`, kept short) and asks `Migrate now? [Y/n]`: Enter or y migrates and
