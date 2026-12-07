@@ -3,6 +3,7 @@
 ## Not released yet
 
 - A session tab opens an ended session of more than 100,000 messages whole (it stopped at #100,000 or stayed empty); the bar says how far the load is. Together gets all messages of its ended sessions too (#7).
+- Rule hits has one row for each rule of the rules file (a section), not one for each warning text; the line in the tab counts rules the same way, and is not left behind when a recorded session ends (#10).
 
 ## 1.0.7
 

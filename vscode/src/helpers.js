@@ -1120,36 +1120,33 @@ function sessionSwitchText(answer, action) {
 }
 
 /** The rows of the Rule hits view in SIRR Details: for the active session tab (`state`: its last
-    "hits" message: hits most first, info {rules, more, other}, rule: the rule that filters the
-    tab, noRules) every rule with its count, in the texts and order of the list the tab had; the
-    rule that filters is marked (its icon and "only these in the tab"); a rule's label starts with
-    its count (the view is narrow); the rules not listed in
-    one row at the end. No rule broken: one row as the tab says it; no session tab: one row that
-    says so. `hit`: the rule a click filters by (null: no click). Pure. */
+    "hits" message: sections, one for each rule of the rules file, most hits first (ruleSections
+    of media/session.js: field, when, count, name, checks); rule: the section that filters the
+    tab ({field, when}); noRules) every rule with its count. #10: one row for each section, not
+    one for each warning text (the text holds the value). The rule that filters is marked (its
+    icon and "only these in the tab"); a rule's label starts with its count (the view is narrow);
+    its condition and checks are in the tooltip. No rule broken: one row as the tab says it; no
+    session tab: one row that says so. `hit`: the section a click filters by ({label, field,
+    when}; null: no click). Pure. */
 function ruleHitsRows(state) {
   if (!state) {
     return [{ label: "No session tab is active", description: "", tooltip: "Open a session (Recordings, or a port that listens in Monitor): its rule hits show here.",
               icon: null, hit: null, context: "" }];
   }
-  const hits = state.hits || [], info = state.info || {};
-  const rules = Number.isFinite(info.rules) ? info.rules : hits.length;
-  if (!hits.length && !(rules > 0)) {
+  const sections = state.sections || [];
+  if (!sections.length) {
     return [{ label: state.noRules ? "No rules were active." : "No rule was broken.", description: "", tooltip: "", icon: null, hit: null, context: "" }];
   }
-  const rows = hits.map(h => {
-    const on = state.rule === h.id, count = (Number(h.count) || 0).toLocaleString("en-US");
+  const generic = path => String(path).replace(/\[\d+\]/g, "[*]"), chosen = state.rule || null;
+  return sections.map(s => {
+    const when = s.when || null, count = (Number(s.count) || 0).toLocaleString("en-US");
+    const on = Boolean(chosen && generic(chosen.field) === generic(s.field) && (chosen.when || null) === when);
+    const about = [when ? `when ${when}` : "", ...(s.checks || [])].filter(Boolean).join("\n");
     // the count first: the view is narrow, and the end of a long label is cut off
-    return { label: `${count} · ${h.field} · ${h.message}`, description: on ? "only these in the tab" : "",
-             tooltip: `${h.id}: ${count} hits\nClick: ${on ? "all messages again" : "only these messages"} in the session tab`,
-             icon: on ? "eye" : "warning", hit: h.id, field: h.field, message: h.message, on, context: "rule-hit" };
+    return { label: `${count} · ${s.name}`, description: on ? "only these in the tab" : "",
+             tooltip: `${s.name}: ${count} hits${about ? `\n${about}` : ""}\nClick: ${on ? "all messages again" : "only these messages"} in the session tab`,
+             icon: on ? "eye" : "warning", hit: { label: s.name, field: s.field, when: when || "" }, field: s.field, when, on, context: "rule-hit" };
   });
-  const unlisted = rules - hits.length, more = (Number(info.more) || 0) + (Number(info.other) || 0);
-  if (unlisted > 0 || info.other) {
-    const text = `${unlisted > 0 ? `${unlisted.toLocaleString("en-US")} more rules` : "More rules"} with ${more.toLocaleString("en-US")} hits are not listed` +
-      `${info.other ? ` (over 10,000 rules: ${Number(info.other).toLocaleString("en-US")} hits counted by field only)` : ""}. The Anomalies filter shows their messages.`;
-    rows.push({ label: text, description: "", tooltip: text, icon: null, hit: null, context: "" });
-  }
-  return rows;
 }
 
 /** The information message when a stop stopped nothing (/api/stop answered `asked: []`, "nothing

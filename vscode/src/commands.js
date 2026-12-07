@@ -678,12 +678,14 @@ function registerCommands(context, api, views, output, refresh, tools, rules, se
         return add.line;
       });
     },
-    // Open the rule in the rules file (the menu of a rule hit): its section.
+    // Open the rule in the rules file (the menu of a rule hit): its section. A row of the Rule hits
+    // view gives its condition (`when`, null for none); a warning gives its text, which ends with it.
     "sirr.session.openRule": async ctx => {
       if (!ctx || !ctx.session || !ctx.field) return;
       const data = await sessionRules(String(ctx.session)); if (!data) return;
+      const when = ctx.when !== undefined ? ctx.when : whenOfHit(String(ctx.message || ""));
       await openRulesFile(data, async document => {
-        const line = findRuleSection(document.getText().split(/\r?\n/), String(ctx.field), whenOfHit(String(ctx.message || "")));
+        const line = findRuleSection(document.getText().split(/\r?\n/), String(ctx.field), when);
         if (line < 0) vscode.window.showInformationMessage(`SIRR: no section of ${ctx.field} in ${path.basename(data.path)} now.`);
         return line;
       });

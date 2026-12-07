@@ -482,9 +482,13 @@ file icon theme has none of its own (Material Icon Theme, for example, has none 
 
 The secondary side bar shows only extra information (D-34): for the active session tab,
 **Bytes** (the hex dump of the selected message, above), **Rule hits** (every rule broken in the
-session, its count first (`172 · field · message`), most first, live while it records; a click shows only that rule's messages
+session, one row for each section of its rules file, named as the file writes it, its count first
+(`2,834 · status.active #working`), most first, live while it records; the tooltip has its
+condition and what it checks; a click shows only that rule's messages
 in the tab, the chip `rule: …` there, Esc or ✕ ends it; the rule that filters is marked; its
-right-click: Open the rule in the rules file) and under it **Session** (collapsed at first: open it when you need it), with only
+right-click: Open the rule in the rules file. Two sections with the same field and the same
+condition, which differ only by their label or by an index, are one row, as the CodeLens of
+the rules file counts them) and under it **Session** (collapsed at first: open it when you need it), with only
 what the tab bar does not show: started and ended (`Nov 24 14:29`; the full time
 in the tooltip), the rules file (a click opens it, as Add a rule finds it), the parser and the
 command (a click copies it). The name, the state, the counts and the saved line are in the tab
