@@ -1,5 +1,20 @@
 # Changelog
 
+## Not released yet
+
+- **Rules check:** `sirr rules check` stopped at the first problem of some kinds (`min` above
+  `max`, a value that is not a number or not true or false, an unknown key, a `when` it cannot
+  read, a section or key given twice) and said "1 problem found"; the other problems of the
+  file, unknown fields too, were not shown. It now lists every problem of the file at once
+  and counts them: each section with such a problem is reported, and the other sections are
+  checked against the schema as well. Each problem is on the line of the key it is about
+  (`max = ten`: the line of `max`), else on the line of its section. A section or a key given
+  twice is said in SIRR's words, without the INI parser's text and the file's path; for a
+  section given twice the check says how to give one field several rules: a label,
+  `[field #label]`. `sirr rules edit` and VS Code's Problems view (at every save) show the same.
+  `sirr run` and `sirr send` still refuse a rules file with a problem, with its first problem;
+  `sirr run` now also names `sirr rules check NAME`, as `sirr send` did.
+
 ## 1.0.7
 
 - **License:** SIRR is licensed under the GNU General Public License, version 3 or later
