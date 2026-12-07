@@ -1742,6 +1742,12 @@
         "key": "delete",
         "mac": "cmd+backspace",
         "when": "focusedView == sirr.recordings && !inputFocus"
+      },
+      {
+        "command": "sirr.saveSendForm",
+        "key": "ctrl+s",
+        "mac": "cmd+s",
+        "when": "activeWebviewPanelId == 'sirr.send'"
       }
     ],
     "viewsWelcome": [

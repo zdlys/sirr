@@ -531,19 +531,47 @@ function rulesNotice(running, changed, problem) {
   return `<span class="chip warnchip" title="${pageEsc(tip)}">rules changed · restart the port</span>`;
 }
 
+/** What a rule of session.json `rules` checks, in the words of the rules file: "expected 1, 2",
+    "min 0", "max 30", "never decreases". Pure. */
+function ruleCheck(rule) {
+  const r = rule || {}, out = [];
+  if (r.expected && r.expected.length) out.push(`expected ${r.expected.join(", ")}`);
+  if (r.min !== null && r.min !== undefined) out.push(`min ${r.min}`);
+  if (r.max !== null && r.max !== undefined) out.push(`max ${r.max}`);
+  if (r.never_decreases) out.push("never decreases");
+  return out.join(", ");
+}
+
+/** The rules broken in a session, one for each section of its rules file, most hits first
+    (#10). `fields`: the "fields" of /api/rule-hits, the hits of each section (its field with [*]
+    for each index, and its condition or null), counted on the server; the warning texts hold
+    the values, so a rule is not one text. `rules`: the rules of session.json. A section is named
+    as the rules file writes it: "status.active #working" when its rules have a label, else its
+    field and "(when …)". Sections that differ only by their label or by an explicit index have
+    the same field and condition: they are one, as the CodeLens of the rules file counts them.
+    [{field, when, count, name, checks}], `checks`: what its rules check. Pure. */
+function ruleSections(fields, rules) {
+  const generic = path => String(path).replace(/\[\d+\]/g, "[*]");
+  const out = (fields || []).filter(f => f && Number(f.count) > 0).map(f => {
+    const field = String(f.field), when = f.when || null;
+    const mine = (rules || []).filter(r => r && generic(r.field) === generic(field) && (r.when || null) === when);
+    const name = mine.some(r => r.label) ? mine.map(r => r.label ? `${r.field} #${r.label}` : String(r.field)).join(", ")
+      : `${field}${when ? ` (when ${when})` : ""}`;
+    return { field, when, count: Number(f.count), name, checks: mine.map(ruleCheck).filter(Boolean) };
+  });
+  return out.sort((a, b) => b.count - a.count || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+}
+
 /** The one line of the rule hits in the tab (the list is the Rule hits view of SIRR Details): the
     rule broken most, how many more, and the warnings of all of them; a link (`link`) that shows
-    the view. No rule broken: the text of the list as before, no link. `hits`, `info`: the
-    overview of /api/rule-hits (hits most first; rules, more, other); `noRules`: the session had
-    no rules. {link, text, total, tip}. Pure. */
-function hitsLine(hits, info, noRules) {
-  const list = hits || [], i = info || {};
-  const rules = Number.isFinite(i.rules) ? i.rules : list.length;
-  const total = list.reduce((sum, h) => sum + (Number(h.count) || 0), 0) + (Number(i.more) || 0) + (Number(i.other) || 0);
-  if (!list.length && !(rules > 0)) return { link: false, text: noRules ? "No rules were active." : "No rule was broken.", total: 0, tip: "" };
-  const top = list.length ? list[0].field : `${rules.toLocaleString("en-US")} rules`;
-  const others = list.length ? rules - 1 : 0;
-  return { link: true, text: `⚠ ${top}${others > 0 ? ` · +${others.toLocaleString("en-US")} more` : ""} ›`, total,
+    the view. No rule broken: the text of the list as before, no link. `sections`: ruleSections,
+    most hits first; `noRules`: the session had no rules. {link, text, total, tip}. Pure. */
+function hitsLine(sections, noRules) {
+  const list = sections || [], rules = list.length;
+  const total = list.reduce((sum, s) => sum + (Number(s.count) || 0), 0);
+  if (!rules) return { link: false, text: noRules ? "No rules were active." : "No rule was broken.", total: 0, tip: "" };
+  const others = rules - 1;
+  return { link: true, text: `⚠ ${list[0].name}${others > 0 ? ` · +${others.toLocaleString("en-US")} more` : ""} ›`, total,
            tip: `${rules.toLocaleString("en-US")} rule${rules === 1 ? "" : "s"} broken, ${total.toLocaleString("en-US")} warnings. Click: the list in SIRR Details (Rule hits).` };
 }
 
@@ -728,7 +756,7 @@ function anchorShift(anchor, topOf, edge) {
 }
 
 if (typeof module !== "undefined") module.exports = { panelReconcile, morph, anchorTake, anchorShift, warningsLine, NO_MENU, protocolsOf, schemaTypeText, schemaTree, structureTitle, findWords, findAgrees, messageRows, structureRows, findOn, findStep, findCountText,
-  filterSelection, rulesNotice, hitsLine, bytesPart, menuContext, rowCopyText, indexColumns, appendColumns, takeIndex, parseExactJson, visibleOf, visibleState, visibleOn, tally, tallyOn, rowSummary, timeText, leaves, valueText, nextAnomaly, nearestTs, ruleStore, addLatest, addPage, ruleQuery, ruleNote, deltaOf, deltaMore, RULE_LIMIT,
+  filterSelection, rulesNotice, hitsLine, ruleSections, ruleCheck, bytesPart, menuContext, rowCopyText, indexColumns, appendColumns, takeIndex, parseExactJson, visibleOf, visibleState, visibleOn, tally, tallyOn, rowSummary, timeText, leaves, valueText, nextAnomaly, nearestTs, ruleStore, addLatest, addPage, ruleQuery, ruleNote, deltaOf, deltaMore, RULE_LIMIT,
   isValueFilter, filterRequest, filterLook, filterChip, valueNote, filterNote,
   shiftColumns, tallyShift, visibleShift, storeShift, deltaShift, rowsShift, takeDrops, DROPS_LIMIT, BLOCK,
   timeTarget, PLACES, placesPush, placesBack, placesShift, changeNear, parseGoTo, timeOfDayAt,
@@ -745,7 +773,7 @@ if (typeof acquireVsCodeApi === "function") (function page() {
     status: new Uint8Array(0), drops: [], hits: [], hitsInfo: null, rule: null, ruleSel: null, ruleMsgs: null, mode: "all", kinds: { 1: true, 2: true, 3: true, drop: true },
     visible: null, sel: -1, follow: true, pausedAt: 0, rows: new Map(), asked: new Set(), message: null, messageFor: -1,
     toggled: {}, right: saved.right || 330, delta: null, loaded: false, queue: [], focusPath: null, polls: 0, error: null,
-    first: null, gen: 0, hitsAt: 0, hitsFor: -1,
+    first: null, gen: 0, hitsAt: 0, hitsFor: -1, hitsEndFor: -1,
     // The rules file changed after the session started (rulesNotice); rulesAskedAt: the last ask of /api/session for it.
     rulesChanged: undefined, rulesProblem: "", rulesAskedAt: -Infinity,
     // The drop events kept (the latest) and counted, the data file ranges had, the
@@ -832,7 +860,10 @@ if (typeof acquireVsCodeApi === "function") (function page() {
     load(first, L.no);
   }
   /** VS Code shows or hides the tab: shown again, it looks at once (a session that ended: no more). */
-  function shown(visible) { if (liveShown(L, visible) && (S.running || !S.loaded)) want(); }
+  function shown(visible) { if (liveShown(L, visible) && (S.running || !S.loaded || hitsBehind())) want(); }
+  /** #10: an ended session whose rule hits were asked before its last messages: one more look
+      gets them (at most once for each count, so that an answer without hits does not loop). */
+  function hitsBehind() { return S.loaded && !S.running && S.hitsFor !== S.count && S.hitsEndFor !== S.count; }
   /** What the look asks for. */
   function lookSpec(first) {
     // Only the drop events and data file ranges the tab does not have.
@@ -844,7 +875,8 @@ if (typeof acquireVsCodeApi === "function") (function page() {
     if (first || (S.live && S.follow)) { spec.rows = { tail: Math.ceil((S.listHeight || $("list").clientHeight || 400) / ROW) + 10 }; spec.message = "last"; }
     // The hits about once a second when new messages came since; hits asked
     // before the last new messages are asked once more (the rule shown gets its new messages).
-    if (first || (S.hitsFor !== S.count && !(Date.now() - S.hitsAt < 900))) {
+    // An ended session's hits at once (the last look of a live tab).
+    if (first || (S.hitsFor !== S.count && (!S.running || !(Date.now() - S.hitsAt < 900)))) {
       spec.hits = true;
       const store = S.ruleMsgs;
       if (S.rule && S.ruleSel && store && !store.loading && store.from !== null && !(store.from > 0 && store.n < store.limit))
@@ -879,7 +911,7 @@ if (typeof acquireVsCodeApi === "function") (function page() {
       }
       renderError();
     } finally {
-      if (no === L.no) { clearTimeout(watchdog); schedule(liveDone(L, no) || atOnce); }
+      if (no === L.no) { clearTimeout(watchdog); schedule(liveDone(L, no) || atOnce, atOnce); }
       if (LT.cur) LT.cur = null;  // a look whose answer was not used
       lookTimesReport();
     }
@@ -902,7 +934,10 @@ if (typeof acquireVsCodeApi === "function") (function page() {
     takeIndex(S, a, index);
     if (summary.parts) S.parts = (summary.partsFrom || 0) + summary.parts.length;
     const dropsChanged = takeDrops(S, summary);
-    if (a.more) return;  // drawn when the last part comes
+    if (a.more) {  // drawn when the last part comes; the first load says how far it is
+      if (first) $("bar").innerHTML = `<span class="mut">${esc(loadingText(S.count, a.count))}</span>`;
+      return;
+    }
     const quiet = !first && !a.reset && !removed && !S.error && S.running && S.count === before && !dropsChanged;
     if (a.hits && !a.hits.error) { S.hits = a.hits.hits || []; S.hitsInfo = a.hits; S.hitsAt = Date.now(); S.hitsFor = S.count; }
     const store = S.ruleMsgs;
@@ -985,14 +1020,21 @@ if (typeof acquireVsCodeApi === "function") (function page() {
     S.places = []; S.changes = null;  // Places and changes by the old numbers
     S.lit.clear(); S.litN = -1;
   }
-  /** The next look at a session that is being recorded; at its end, the tab is told once. */
-  function schedule(atOnce) {
+  /** The next look at a session that is being recorded, or at once the rest of an index that
+      comes in parts (`more`; also of a session that has ended: liveAgain); at its end, the tab
+      is told once. */
+  function schedule(atOnce, more = false) {
     clearTimeout(pollTimer);
     // From the start of this look, not its end: the looks keep their rate however long one takes.
-    if (S.running) {
+    if (liveAgain(S.running, more)) {
       if (atOnce) want();
       else pollTimer = setTimeout(() => { S.polls++; want(); }, Math.max(10, LIVE_MS - (performance.now() - lookStart)));
-    } else if (S.live) { S.live = false; S.follow = false; render(false); postState(true); post({ type: "ended", ...stateOf() }); }
+    } else {
+      if (S.live) { S.live = false; S.follow = false; render(false); postState(true); post({ type: "ended", ...stateOf() }); }
+      // #10: the rule hits are asked about once a second while recorded: at the end, once more,
+      // so that the line and the Rule hits view are not left behind the Warnings count.
+      if (hitsBehind()) { S.hitsEndFor = S.count; want(); }
+    }
   }
   /* VS Code is told the state (the status bar, the Session view, the Field
      panel's selection) at once after an action, but while the tab follows live at most every
@@ -1321,18 +1363,20 @@ if (typeof acquireVsCodeApi === "function") (function page() {
     return !S.hitsKey || key.some((k, i) => k !== S.hitsKey[i]);
   }
   /** The one line of the rule hits (hitsLine; a click or Enter on it: the Rule hits view), and
-      the whole list to the extension for that view (the overview lists the rules
-      most hit, at most 200 within 60 KB; the others are counted), with the rule that filters. */
+      the whole list to the extension for that view: one row for each section of the rules file
+      (ruleSections), with the section that filters. */
   function drawHits() {
     S.hitsKey = [S.hits, S.hitsInfo, S.rule, S.info && S.info.rules ? S.info.rules.length : -1];
     const info = S.hitsInfo || {}, noRules = Boolean(S.info && S.info.rules && S.info.rules.length === 0);
-    const line = hitsLine(S.hits, info, noRules);
+    const sections = ruleSections(info.fields, S.info && S.info.rules);  // #10: one for each rule of the rules file
+    const line = hitsLine(sections, noRules);
     const html = line.link
       ? `<button class="hitline" data-a="ruleHits" title="${esc(line.tip)}"><span class="lb">${esc(line.text)}</span><span class="n badge w">${line.total.toLocaleString("en-US")}</span></button>`
       : `<div class="note">${esc(line.text)}</div>`;
     if (html !== S.hitsHtml) { S.hitsHtml = html; $("hits").innerHTML = html; }  // unchanged: not rewritten (no flicker)
-    const rule = S.ruleSel && S.ruleSel.rule ? S.rule : null;
-    post({ type: "hits", path: S.path, hits: S.hits, info: { rules: info.rules, more: info.more, other: info.other }, rule, noRules });
+    // The section that filters the tab (a row of the view, or the CodeLens of the rules file).
+    const rule = S.ruleSel && S.ruleSel.field !== undefined && !isValueFilter(S.ruleSel) ? { field: S.ruleSel.field, when: S.ruleSel.when || null } : null;
+    post({ type: "hits", path: S.path, hits: S.hits, sections, rule, noRules });
   }
 
   /* ---------------- the message ---------------- */

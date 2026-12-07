@@ -6,7 +6,10 @@
    back to that line). The Send tree lists the open forms.
    D-40 point 2: while it sends, the top line says what was sent, the rate, the
    time and what is left, from the shared look at /api/sends (src/sendsWatch.js); a line above
-   the preview says which message went out last; at the end a note says how it ended. */
+   the preview says which message went out last; at the end a note says how it ended.
+   Issue #4: Ctrl+S / Cmd+S saves the active form as its Save does; a form with changes that are
+   not saved has ● before its title; closing a form of a saved line with changes asks Save /
+   Don't save / Cancel (a form that was never saved closes without a question). */
 "use strict";
 
 const fs = require("fs");
@@ -40,8 +43,9 @@ class SendPanels {
   /**
    * @param {import("./api").Api} api
    * @param {{call: (name: string, body: any) => Promise<any>, saveSend: (state: any) => Promise<{name: string, line: number} | null>,
-   *          listen?: (body: any) => Promise<any>,
-   *          changed: () => void}} ui what the panels need from the commands
+   *          listen?: (body: any) => Promise<any>, askSave?: (question: {message: string, detail: string}) => Promise<string>,
+   *          changed: () => void}} ui what the panels need from the commands; `askSave`: the question
+   *          when a form with changes is closed, "save", "discard" or "cancel"
    */
   constructor(api, ui) {
     this.api = api;
@@ -57,6 +61,10 @@ class SendPanels {
     this.sends = [];
     /** The sends asked to stop that /api/sends still lists: pid → when. @type {Map<number, number>} */
     this.stopping = new Map();
+    /** The window closes (deactivate): a form closed now does not ask. */
+    this.closing = false;
+    /** The questions of closed forms, one after the other. */
+    this.asking = Promise.resolve();
   }
 
   /** The open forms, for the Send tree and sendMatches: `sending` is the send the form started
@@ -195,9 +203,17 @@ class SendPanels {
     if (!state.rules) state.rules = initial.protocol;
     // The line a form of a saved line came from, as the form writes it (Save shows when it differs)
     if (state.origin && typeof state.origin === "object") state.savedLine = F.shellJoin(F.sendWords(state));
+    state.cleanLine = F.shellJoin(F.sendWords(state));  // issue #4: a change is a change of this line
     state.dest = F.destNote(state, running);
+    return this.show(state, protocols);
+  }
+
+  /** The tab of a form: a new form, or a form opened again with its changes (Cancel of the
+      question when it was closed). `protocols`: /api/protocols, for a change of the protocol. */
+  show(state, protocols) {
     const key = `send-${++this.counter}`;
-    const title = () => `send · ${state.protocol} → ${String(state.port).trim() || "PORT"}`;
+    // ● as VS Code's title of a window with changes that are not saved (a tab of a webview has no dot of its own)
+    const title = () => `${F.sendDirty(state) ? "● " : ""}send · ${state.protocol} → ${String(state.port).trim() || "PORT"}`;
     let timer = null, sequence = 0;
     const preview = () => {
       clearTimeout(timer);
@@ -223,10 +239,13 @@ class SendPanels {
     };
     const form = new FormPanel("sirr.send", title(), nonce => F.sendForm(state, nonce), {
       onChange: values => {
+        // Another protocol: a form of a saved line stays the form of that line (issue #4): Save
+        // puts the new line in its place, as for any other change (a saved send is tied to a
+        // target, never to a protocol), and closing it with changes asks.
         if (values.protocol && values.protocol !== state.protocol && !state.sending) {
           const chosen = protocols.find(p => p.name === values.protocol);
           Object.assign(state, F.mergeSendValues(state, values), {
-            protocol: values.protocol, rules: values.protocol, sets: [], fields: [], error: "", origin: "ad hoc", savedLine: undefined,
+            protocol: values.protocol, rules: values.protocol, sets: [], fields: [], error: "",
             sourceFile: chosen && chosen.source_file ? path.basename(chosen.source_file) : "",
             rulesFiles: chosen ? (chosen.rules_files || []).map(r => r.name) : [] });
           form.panel.webview.html = F.sendForm(state, nonce());
@@ -279,21 +298,76 @@ class SendPanels {
           if (!form.disposed) refresh();
           return;
         }
-        if (act === "saveto") {
-          const problem = F.sendProblem(state);
-          if (problem) { form.error(problem); return; }
-          const saved = await this.ui.saveSend(state);
-          if (saved) { state.origin = { file: saved.name, line: saved.line }; state.savedLine = F.shellJoin(F.sendWords(state)); refresh(); this.ui.changed(); }
-        }
+        if (act === "saveto") await this.save(key);
       },
-      onDispose: () => { clearTimeout(timer); this.forms.delete(key); this.ui.changed(); },
+      onDispose: () => {
+        clearTimeout(timer); this.forms.delete(key); this.ui.changed();
+        if (F.asksOnClose(state) && !this.closing) this.closed(state, protocols);
+      },
     }, { retain: true, icon: "sending" });
-    this.forms.set(key, { state, form });
+    this.forms.set(key, { state, form, refresh });
     this.apply();  // a send of its line that runs already (the last look; the tree's load that follows looks again)
     if (this.watch) this.watch.kick();
     this.ui.changed();
     preview();
     return key;
+  }
+
+  /** Save of form `key` (its Save, Save of its row in the Send tree, Ctrl+S / Cmd+S): what is
+      wrong is said in red in the form (nothing is saved); else its line in the saved send of its
+      target, and the form has no changes any more. A form of a saved line without changes has
+      nothing to save (it shows no Save): nothing happens. True when it is saved. */
+  async save(key) {
+    const entry = this.forms.get(key);
+    if (!entry) return false;
+    const { state, form } = entry;
+    if (state.origin && typeof state.origin === "object" && !F.sendChanged(state)) return true;
+    const problem = F.sendProblem(state);
+    if (problem) { if (!form.active) form.reveal(); form.error(problem); return false; }
+    const saved = await this.ui.saveSend(state);
+    if (!saved) return false;
+    state.origin = { file: saved.name, line: saved.line };
+    state.savedLine = state.cleanLine = F.shellJoin(F.sendWords(state));
+    state.error = "";
+    entry.refresh({ error: "" });
+    this.ui.changed();
+    return true;
+  }
+
+  /** Ctrl+S / Cmd+S (sirr.saveSendForm without a row): the page of the active form answers as a
+      click on its Save, with the values typed last (the page sends an edit 250 ms later). False
+      when no send form is the active editor. */
+  saveActive() {
+    for (const { form } of this.forms.values()) if (form.active) { form.post({ type: "save" }); return true; }
+    return false;
+  }
+
+  /** Issue #4: a form of a saved line with changes that are not saved was closed (asksOnClose).
+      VS Code tells only after the tab is closed (nothing can keep it open), so the question
+      comes then. Save: saved as its Save does; when it cannot be saved (a problem of the form,
+      or the server's), the form opens again with the changes and says why. Don't save: the changes are dropped. Cancel (or Esc):
+      the form opens again with the changes. Several closed forms ask one after the other. */
+  closed(state, protocols) {
+    const ask = async () => {
+      const answer = this.ui.askSave ? await this.ui.askSave(F.closeQuestion(state)) : "discard";
+      if (answer === "discard") return;
+      if (answer === "save") {
+        const problem = F.sendProblem(state);
+        if (!problem) {
+          const saved = await this.ui.saveSend(state);
+          if (saved) {
+            state.origin = { file: saved.name, line: saved.line };
+            state.savedLine = state.cleanLine = F.shellJoin(F.sendWords(state));
+            this.ui.changed();
+            return;
+          }
+        }
+        state.error = problem || "Not saved (the message of VS Code says why); your values are still here.";
+      }
+      this.show(state, protocols);
+    };
+    this.asking = this.asking.then(ask).catch(() => {});
+    return this.asking;
   }
 }
 

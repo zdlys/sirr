@@ -58,6 +58,16 @@ runs the suite on Ubuntu and Windows for every pull request.
 4. Update the documentation that describes what you changed (README,
    `docs/`, `vscode/README.md`) and add a line to `CHANGELOG.md` under the next
    version.
+5. Make a branch for the change (`fix/N-short-name` or `feature/N-short-name`,
+   with the number of its issue) and open the pull request into the branch
+   `development`, with "Fixes #N" in its text. `development` is tested as a
+   whole and then goes to `main`.
+
+The tests run on Ubuntu and on Windows for each pull request and must pass
+before a merge. The timing tests (`pytest -m performance`) run in jobs of their
+own: the speed of a hosted runner changes from run to run, so a failure there
+does not block a merge alone. It is run again, and a timing test that fails
+again gets an issue.
 
 ## Design rules
 

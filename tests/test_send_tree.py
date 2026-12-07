@@ -392,6 +392,7 @@ def test_the_shared_look_stops_when_nothing_sends() -> None:
 
 FORMS_JS = (VSCODE / "src" / "forms.js").read_text(encoding="utf-8")
 COMMANDS_JS = (VSCODE / "src" / "commands.js").read_text(encoding="utf-8")
+SEND_PANEL_JS = (VSCODE / "src" / "sendPanel.js").read_text(encoding="utf-8")
 
 
 def _commands(script: str, answers: dict | None = None) -> dict:
@@ -415,8 +416,10 @@ const vscode = {{
   Uri: {{ file: p => p }}, ThemeIcon: class {{}}, languages: {{ createDiagnosticCollection: () => ({{}}) }},
 }};
 const require = name => name === "vscode" ? vscode : name === "./forms" ? F : name === "./helpers" ? H
-  : name === "./sendPanel" ? {{ SendPanels: class {{ constructor() {{ this.forms = new Map(); }} stopped() {{}} }} }}
+  : name === "./sendPanel" ? SP
   : name === "./live" ? {{ createLive: () => ({{}}) }} : name === "./session" ? {{ isLive: () => false }} : {{}};
+// the real Send panels (their FormPanel is not used: the tests put their forms in `forms`)
+const SP = (() => {{ const module = {{ exports: {{}} }}; new Function("module", "require", {json.dumps(SEND_PANEL_JS)})(module, require); return module.exports; }})();
 const C = (() => {{ const module = {{ exports: {{}} }}; new Function("module", "require", {json.dumps(COMMANDS_JS)})(module, require); return module.exports; }})();
 """
     tail = f"""
@@ -528,10 +531,10 @@ class TestTheTargetCommands:
 
     def test_save_of_a_form_of_a_line_writes_its_changes_back(self) -> None:
         state = {"protocol": "meter", "host": "203.0.113.7", "port": "5005", "rate": "20", "rules": "meter", "sets": [],
-                 "origin": {"file": "203-0-113-7-5005", "line": 1}}
+                 "origin": {"file": "203-0-113-7-5005", "line": 1}, "savedLine": "meter --port 5005 --host 203.0.113.7"}
         saved = [_file("203-0-113-7-5005", FAR, FAR2)]
         script = f"""
-          const entry = {{ state: {json.dumps(state)}, form: {{ replace() {{}}, reveal() {{}}, error() {{}} }} }};
+          const entry = {{ state: {json.dumps(state)}, form: {{ replace() {{}}, reveal() {{}}, error() {{}} }}, refresh() {{}} }};
           drops.sendPanels.forms.set("send-1", entry);
           await handlers['sirr.saveSendForm']({{ data: {{ key: "send-1" }} }});
           return entry.state.origin;"""
@@ -545,3 +548,10 @@ class TestTheTargetCommands:
         # a form that is not saved: Save puts it under its target, no name asked
         ad_hoc = _commands(script.replace('{"file": "203-0-113-7-5005", "line": 1}', '"ad hoc"'), {"saved": saved})
         assert [e[0] for e in ad_hoc["log"]] == ["saved-add", "pending-"] and ad_hoc["value"] == {"file": "203-0-113-7-5005", "line": 3}
+        # another protocol (issue #4: the form keeps its line): the new line takes the old one's place in its file
+        other = _commands(script.replace('"protocol": "meter"', '"protocol": "status"').replace('"rules": "meter"', '"rules": "status"'), {"saved": saved})
+        assert [e[0] for e in other["log"]] == ["saved-add", "saved-remove", "pending-"]
+        assert other["log"][0][1] == {"name": "203-0-113-7-5005", "kind": "send",
+                                      "args": ["status", "--port", "5005", "--host", "203.0.113.7", "--rate", "20"]}
+        assert other["log"][1][1] == {"name": "203-0-113-7-5005", "line": 1}
+        assert [line["args"][0] for line in other["saved"][0]["lines"]] == ["status", "status"]

@@ -133,6 +133,8 @@ async function activate(context) {
   drops.sendPanels.watch = sendsWatch;  // and the forms follow the same look at /api/sends
   sendsWatch.onSends(sends => drops.sendPanels.onSends(sends));
   sendsWatch.want(() => drops.sendPanels.anySending());
+  // The send forms a closing window disposes do not ask "Save the changes…?" (issue #4).
+  context.subscriptions.push({ dispose: () => { drops.sendPanels.closing = true; } });
   status.command = "sirr.openLive";
   const controllers = {
     monitor: new ProtocolsDropController(drops.dropOnMonitor),
