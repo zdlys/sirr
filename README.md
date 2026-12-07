@@ -86,10 +86,10 @@ Requirements:
 2. Run `install.cmd`.
 3. Open a new terminal: `sirr` works there.
 
-It needs no administrator rights and no network. The program goes to `%LOCALAPPDATA%\Programs\SIRR`. When VS Code is on the computer, the installer also installs the SIRR extension from the package (§7.2); `install.cmd -NoVSCode` does not.
+It needs no administrator rights and no network. The program goes to `%LOCALAPPDATA%\Programs\SIRR`. When VS Code is on the computer, the installer also installs the SIRR extension from the package (§7.2); `install.cmd -NoVSCode` does not. SIRR is then listed in Windows' "Installed apps", and the Start menu has a folder SIRR: "SIRR Command Prompt" (a terminal where `sirr` works) and "SIRR User Guide".
 
 - **Update:** run `install.cmd` of the new package.
-- **Remove:** `install.cmd -Uninstall`.
+- **Remove:** Uninstall of SIRR in "Installed apps" (Settings → Apps), or `install.cmd -Uninstall`.
 
 Details: [User Guide §1](docs/USER-GUIDE.md#1-installing).
 

@@ -16,6 +16,8 @@ Needs network access on the build machine only. Creates
     app/tools/      the Kaitai Struct compiler and a Java runtime, for `protocol add`
     app/launcher/   pip's console launcher (t64.exe) and launcher.zip, from
                     which install.ps1 makes bin/sirr.exe
+    app/setup/      uninstall.cmd, which "Installed apps" runs, and sirr.ico; install.ps1
+                    puts a copy of itself next to them
 
 Python is pinned to one release; the compiler and the Java runtime are taken
 from their publishers' release information. Every download is checked against
@@ -26,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -126,6 +129,28 @@ def install_launcher(app: Path) -> None:
         zip_file.write(PACKAGING / "launcher_main.py", "__main__.py")
 
 
+def icon_from_png(png: bytes) -> bytes:
+    """A Windows icon (.ico) holding one PNG image of at most 256 x 256 pixels, as Windows
+    reads it since Vista: a 6-byte header, one 16-byte entry, the PNG."""
+    if png[:8] != b"\x89PNG\r\n\x1a\n" or png[12:16] != b"IHDR":
+        raise SystemExit("the logo is not a PNG image")
+    width, height = struct.unpack(">II", png[16:24])
+    if not (0 < width <= 256 and 0 < height <= 256):
+        raise SystemExit(f"the logo is {width} x {height} pixels; an icon has at most 256 x 256")
+    header = struct.pack("<HHH", 0, 1, 1)
+    entry = struct.pack("<BBBBHHII", width % 256, height % 256, 0, 0, 1, 32, len(png), 6 + 16)
+    return header + entry + png
+
+
+def add_setup(app: Path, project: Path) -> None:
+    """app/setup: the uninstaller that Windows' "Installed apps" runs, and SIRR's icon for that
+    entry and the Start menu. install.ps1 copies the folder, and itself into it."""
+    setup = app / "setup"
+    setup.mkdir()
+    (setup / "uninstall.cmd").write_bytes(_crlf((PACKAGING / "uninstall.cmd").read_text()))
+    (setup / "sirr.ico").write_bytes(icon_from_png((project / "vscode" / "media" / "logo.png").read_bytes()))
+
+
 def add_documents(bundle: Path, project: Path) -> None:
     shutil.copyfile(PACKAGING / "install.ps1", bundle / "install.ps1")
     (bundle / "install.cmd").write_bytes(_crlf((PACKAGING / "install.cmd").read_text()))
@@ -178,6 +203,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("Compiler and Java runtime...")
         install_tools(app, downloads)
         install_launcher(app)
+        add_setup(app, project)
         add_documents(bundle, project)
         add_extension(bundle, project)
     archive = _zip(bundle)

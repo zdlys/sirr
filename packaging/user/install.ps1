@@ -7,11 +7,19 @@ Kaitai Struct compiler and Java runtime.
     install.cmd -Target DIR      install somewhere else
     install.cmd -Uninstall       remove the program (the data folder is kept)
     install.cmd -NoVSCode        do not install (or remove) the VS Code extension
+    install.ps1 -Msi             what the MSI installer runs: it asks nothing
 
 The program goes to %LOCALAPPDATA%\Programs\SIRR, and its bin folder is
 added to the user's PATH, so that "sirr" works in every new terminal.
 Protocols, rules, saved runs and recordings are kept apart, in the data
 folder %USERPROFILE%\SIRR-Data; installing or updating never changes it.
+
+SIRR gets an entry in Windows' "Installed apps" (for this user) and a Start menu
+folder. The entry's Uninstall runs setup\uninstall.cmd of the program folder, which
+runs a copy of this script, kept in setup\, with -Uninstall. The MSI installer
+(packaging/msi/sirr.wxs) runs this script too, from its own copy of the package: both
+installers make the same installation, and each one replaces the other's. The MSI's
+own entry is hidden, so that "Installed apps" lists SIRR once.
 
 The package also holds the SIRR extension for VS Code (sirr-<version>.vsix). When
 VS Code is on this computer, the extension is installed too, or updated; without
@@ -24,12 +32,26 @@ and asks whether to stop them first (default: no, and nothing is changed).
 param(
     [string]$Target = (Join-Path $env:LOCALAPPDATA "Programs\SIRR"),
     [switch]$Uninstall,
-    [switch]$NoVSCode
+    [switch]$NoVSCode,
+    [switch]$Msi
 )
 $ErrorActionPreference = "Stop"
+if ($Msi) {
+    # The MSI runs this script without a console, and its process may not have the
+    # user's folders in its environment: they are taken from Windows.
+    $env:LOCALAPPDATA = [Environment]::GetFolderPath("LocalApplicationData")
+    $env:APPDATA = [Environment]::GetFolderPath("ApplicationData")
+    $env:USERPROFILE = [Environment]::GetFolderPath("UserProfile")
+}
 $Package = $PSScriptRoot
-$Parts = @("python", "lib", "tools", "launcher", "bin")
+# setup last: it holds the uninstaller, which must stay until everything else is gone.
+$Parts = @("python", "lib", "tools", "launcher", "bin", "setup")
 $ExtensionId = "sirr.sirr"
+$UninstallKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\SIRR"
+$StartMenu = Join-Path ([Environment]::GetFolderPath("Programs")) "SIRR"
+# The UpgradeCode of packaging/msi/sirr.wxs, and the folder the MSI installs to.
+$MsiUpgradeCode = "{723BD4DE-4DD9-4E3F-BEF9-6DE9E46E6362}"
+$MsiTarget = Join-Path $env:LOCALAPPDATA "Programs\SIRR"
 
 function Fail([string]$Message) {
     Write-Host "install: $Message" -ForegroundColor Red
@@ -167,7 +189,7 @@ function Get-Running {
 function Read-Answer([string]$Question) {
     # The user's answer; $null when nobody can answer (no console, or input from a file).
     try {
-        if (-not [Environment]::UserInteractive -or [Console]::IsInputRedirected) { return $null }
+        if ($Msi -or -not [Environment]::UserInteractive -or [Console]::IsInputRedirected) { return $null }
         return Read-Host $Question
     } catch {
         return $null
@@ -308,6 +330,90 @@ function Remove-Extension {
     }
 }
 
+function Add-StartMenu {
+    # The Start menu folder SIRR: a Command Prompt where sirr works (it shows sirr --help
+    # first), and the user guide. SIRR works without them, so a failure only warns.
+    try {
+        if (Test-Path $StartMenu) { Remove-Item -Path $StartMenu -Recurse -Force }
+        New-Item -ItemType Directory -Force -Path $StartMenu | Out-Null
+        $shell = New-Object -ComObject WScript.Shell
+        $prompt = $shell.CreateShortcut((Join-Path $StartMenu "SIRR Command Prompt.lnk"))
+        $prompt.TargetPath = Join-Path ([Environment]::SystemDirectory) "cmd.exe"
+        # PATH is set here too: a terminal started before the installation does not know it yet.
+        $prompt.Arguments = "/k `"set `"PATH=$(Join-Path $TargetFull "bin");%PATH%`" & sirr --help`""
+        $prompt.WorkingDirectory = $env:USERPROFILE
+        $prompt.Description = "A Command Prompt where sirr works"
+        $icon = Join-Path $TargetFull "setup\sirr.ico"
+        if (Test-Path $icon) { $prompt.IconLocation = "$icon,0" }
+        $prompt.Save()
+        $guide = $shell.CreateShortcut((Join-Path $StartMenu "SIRR User Guide.lnk"))
+        $guide.TargetPath = Join-Path $TargetFull "USER-GUIDE.md"
+        $guide.Description = "The SIRR user guide"
+        $guide.Save()
+    } catch {
+        Write-Host "Start menu: the shortcuts could not be made ($_). SIRR works without them." -ForegroundColor Yellow
+    }
+}
+
+function Get-MsiInstallations {
+    # The product codes of SIRR's MSI installations; none when Windows Installer cannot answer.
+    try {
+        $installer = New-Object -ComObject WindowsInstaller.Installer
+        $list = $installer.GetType().InvokeMember("RelatedProducts", "GetProperty", $null, $installer, @($MsiUpgradeCode))
+        $count = $list.GetType().InvokeMember("Count", "GetProperty", $null, $list, $null)
+        return @(for ($i = 0; $i -lt $count; $i++) { $list.GetType().InvokeMember("Item", "GetProperty", $null, $list, @($i)) })
+    } catch {
+        return @()
+    }
+}
+
+function Remove-MsiInstallations {
+    # The registration of an MSI installation goes when install.cmd replaces it or SIRR is
+    # removed, so that "Installed apps" lists SIRR once. Its files are already replaced or
+    # removed here: SIRRSCRIPT=1 tells the MSI not to run this script again. Not when the MSI
+    # runs this script (-Msi), and not for another folder than the MSI's.
+    if ($Msi -or $TargetFull -ne $MsiTarget) { return }
+    foreach ($code in @(Get-MsiInstallations)) {
+        $process = Start-Process -FilePath "msiexec.exe" -ArgumentList @("/x", $code, "/qn", "SIRRSCRIPT=1") -Wait -PassThru
+        if ($process.ExitCode -ne 0) {
+            Write-Host "The MSI installation $code was not removed (msiexec: $($process.ExitCode))." -ForegroundColor Yellow
+        }
+    }
+}
+
+function Register-Sirr {
+    # SIRR's entry in Windows' "Installed apps", for this user: its Uninstall runs the
+    # uninstaller in the program folder. Then the Start menu folder. Updating makes both again.
+    $setup = Join-Path $TargetFull "setup"
+    if (Test-Path $UninstallKey) { Remove-Item -Path $UninstallKey -Recurse -Force }
+    New-Item -Path $UninstallKey -Force | Out-Null
+    $size = (Get-ChildItem -LiteralPath $TargetFull -Recurse -Force -File -ErrorAction SilentlyContinue |
+             Measure-Object -Property Length -Sum).Sum
+    $texts = [ordered]@{ DisplayName = "SIRR"; DisplayVersion = $Version; Publisher = "SIRR"
+                         InstallLocation = $TargetFull; UninstallString = "`"$setup\uninstall.cmd`"" }
+    $icon = Join-Path $setup "sirr.ico"
+    if (Test-Path $icon) { $texts["DisplayIcon"] = $icon }
+    foreach ($name in $texts.Keys) {
+        New-ItemProperty -Path $UninstallKey -Name $name -Value $texts[$name] -PropertyType String -Force | Out-Null
+    }
+    $numbers = [ordered]@{ NoModify = 1; NoRepair = 1; EstimatedSize = [int][Math]::Ceiling($size / 1KB) }
+    foreach ($name in $numbers.Keys) {
+        New-ItemProperty -Path $UninstallKey -Name $name -Value $numbers[$name] -PropertyType DWord -Force | Out-Null
+    }
+    Add-StartMenu
+    Remove-MsiInstallations
+}
+
+function Unregister-Sirr {
+    # Removes the entry in "Installed apps" and the Start menu folder, when they are this
+    # folder's: an installation elsewhere (-Target) may have made them since.
+    $location = (Get-ItemProperty -Path $UninstallKey -ErrorAction SilentlyContinue).InstallLocation
+    if ($location -and $location -ne $TargetFull) { return }
+    if (Test-Path $UninstallKey) { Remove-Item -Path $UninstallKey -Recurse -Force }
+    if (Test-Path $StartMenu) { Remove-Item -Path $StartMenu -Recurse -Force }
+    Remove-MsiInstallations
+}
+
 if ($Uninstall) {
     Stop-RunningSirr "removed" "install.cmd -Uninstall"
     Set-UserPath @(Get-UserPath | Where-Object { $_ -ne $Bin })
@@ -323,13 +429,14 @@ if ($Uninstall) {
         $path = Join-Path $Target $document
         if (Test-Path $path) { Remove-Item -Force $path }
     }
+    Unregister-Sirr
     if ((Test-Path $Target) -and -not (Get-ChildItem $Target)) { Remove-Item $Target }
     Write-Host "SIRR was removed. The data folder was kept:"
     Write-Host "  $env:USERPROFILE\SIRR-Data"
     exit 0
 }
 
-foreach ($part in @("python", "lib", "tools", "launcher")) {
+foreach ($part in @("python", "lib", "tools", "launcher", "setup")) {
     if (-not (Test-Path (Join-Path $Package "app\$part"))) {
         Fail "app\$part is missing; extract the whole zip file and run install.cmd from it"
     }
@@ -349,9 +456,11 @@ foreach ($part in $Parts) {
         catch { Fail "cannot replace $path ($_); something still uses it: run install.cmd again" }
     }
 }
-foreach ($part in @("python", "lib", "tools", "launcher")) {
+foreach ($part in @("python", "lib", "tools", "launcher", "setup")) {
     Copy-Item -Recurse -Path (Join-Path $Package "app\$part") -Destination (Join-Path $Target $part)
 }
+# The uninstaller in setup\ runs this script of the installed version.
+Copy-Item -Path $PSCommandPath -Destination (Join-Path $Target "setup\install.ps1") -Force
 Copy-Item -Path (Join-Path $Package "VERSION") -Destination (Join-Path $Target "VERSION") -Force
 foreach ($guide in @("USER-GUIDE.md", "CHANGELOG.md")) {
     $source = Join-Path $Package $guide
@@ -378,6 +487,9 @@ if ($UserPath -notcontains $Bin) {
     Write-Host "Added $Bin to your PATH."
 }
 if (($env:Path -split ";") -notcontains $Bin) { $env:Path = "$Bin;$env:Path" }
+
+# Before the self-test: an installation whose self-test failed can be removed in "Installed apps" too.
+Register-Sirr
 
 Write-Host ""
 & (Join-Path $Bin "sirr.exe") --self-test

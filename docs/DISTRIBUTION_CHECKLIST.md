@@ -31,6 +31,10 @@ or the Kaitai compiler installed and, ideally, without network access.
      (Extensions view). Without VS Code: "VS Code was not found", and
      `sirr-<version>.vsix` is in the program folder. With `install.cmd -NoVSCode`:
      VS Code is not touched.
+   - Settings → Apps → Installed apps lists SIRR once, with the version of the package,
+     the SIRR icon and a size; it offers Uninstall only (no Modify, no Repair).
+   - The Start menu has the folder SIRR with "SIRR Command Prompt" (opens a Command Prompt
+     that shows `sirr --help`; `sirr --version` works there) and "SIRR User Guide".
 2. In a **new** terminal (Windows Terminal, PowerShell and Command Prompt):
    - `sirr --version` prints the version.
    - `sirr` lists the commands.
@@ -74,5 +78,12 @@ or the Kaitai compiler installed and, ideally, without network access.
    installer lists what runs and asks "Stop them now? [y/N]". `y` stops them
    (each session is closed and kept) and installs; `N` changes nothing and says
    what to do.
-3. `install.cmd -Uninstall`: the program folder and the PATH entry are removed, and
+3. Install the same package again: "Installed apps" still lists SIRR once.
+4. `install.cmd -Uninstall`: the program folder and the PATH entry are removed, and
    the SIRR extension is gone from VS Code's Extensions view; the data folder is kept.
+   SIRR is gone from "Installed apps" and the Start menu.
+5. Install again, then Uninstall of SIRR in "Installed apps": a window opens and ends
+   with "SIRR was removed." and "Press any key"; everything of step 4 is gone, also the
+   program folder itself and the copy of the uninstaller in `%TEMP%`
+   (`sirr-uninstall-*`). With `sirr run demo --port 5000` running, it asks
+   "Stop them now? [y/N]" first, as `install.cmd` does.

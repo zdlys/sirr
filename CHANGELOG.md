@@ -8,6 +8,13 @@
   in the program folder. `install.cmd -Uninstall` also removes the extension, and the files
   `VERSION`, `USER-GUIDE.md` and `CHANGELOG.md`, so that the program folder goes away.
   `install.cmd -NoVSCode` leaves VS Code alone.
+- **Windows package:** SIRR was not listed in Windows' "Installed apps" and had no Start menu
+  entry; it was removed only with `install.cmd -Uninstall` from the extracted zip. Now
+  `install.cmd` lists it in "Installed apps" (for the current user, with its version), and
+  Uninstall there does what `install.cmd -Uninstall` does, also after the zip was deleted: the
+  program folder keeps its uninstaller in `setup\`. The Start menu gets a folder SIRR with
+  "SIRR Command Prompt" (a Command Prompt where `sirr` works, showing `sirr --help`) and
+  "SIRR User Guide". Updating renews both; uninstalling removes both.
 
 ## 1.0.7
 

@@ -61,7 +61,10 @@ Self-test passed.
 ```
 
 Then **open a new terminal** (Windows Terminal, PowerShell or Command Prompt;
-an old one does not know the new PATH yet).
+an old one does not know the new PATH yet), or start **SIRR Command Prompt** in the
+Start menu: a Command Prompt where `sirr` works, which shows `sirr --help` first. The
+Start menu folder SIRR also has **SIRR User Guide**, this guide. SIRR is listed in
+Windows' "Installed apps" (Settings → Apps), with its version.
 
 The package also holds the SIRR extension for VS Code (`sirr-<version>.vsix`). When VS Code
 is on the computer, the installer installs the extension too, and says so:
@@ -74,8 +77,10 @@ leaves VS Code alone.
   started keep running after VS Code closes), the installer lists them and asks
   whether to stop them (`[y/N]`): `y` stops them (each session is closed and kept)
   and updates; Enter changes nothing. Close VS Code before updating.
-- **Removing:** `install.cmd -Uninstall`. It also removes the SIRR extension from VS Code
-  (not with `-NoVSCode`). The data folder stays.
+- **Removing:** Uninstall of SIRR in "Installed apps", or `install.cmd -Uninstall`: both do
+  the same. A window opens; it asks the same question when SIRR still runs, removes the
+  program, its PATH entry, its Start menu folder and the SIRR extension from VS Code (not
+  with `install.cmd -Uninstall -NoVSCode`), and waits for a key. The data folder stays.
 
 ### On a developer machine
 
